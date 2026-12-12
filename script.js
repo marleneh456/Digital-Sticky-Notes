@@ -11,6 +11,15 @@ try {
 
 let zoomLevel = parseFloat(localStorage.getItem("boardZoom")) || 1;
 let currentPage = 0;
+
+// Separate wallpaper storage keeps existing stickyPages data backward compatible.
+const WALLPAPER_KEY = "stickyBoardWallpapers";
+let boardWallpapers = [];
+try {
+    const savedWallpapers = JSON.parse(localStorage.getItem(WALLPAPER_KEY) || "[]");
+    if (Array.isArray(savedWallpapers)) boardWallpapers = savedWallpapers;
+} catch (e) { console.warn("Wallpaper storage unavailable", e); }
+boardWallpapers = Array.from({length: pages.length}, (_, i) => boardWallpapers[i] || "white");
 let selectedIndex = null;
 
 const get = (id) => document.getElementById(id);
@@ -52,6 +61,7 @@ function renderPage() {
     const container = get("page");
     if (!container) return;
 
+    applyBoardWallpaper();
     container.innerHTML = "";
     const num = get("pageNumber");
     if (num) num.textContent = `Board ${currentPage + 1} / ${pages.length}`;
@@ -126,6 +136,7 @@ function selectNote(idx) {
     const panel = get("editPanel");
     if (panel) {
         panel.style.display = "block";
+        keepEditPanelOnScreen();
         const editBox = get("noteEditBox");
         const picker = get("colorPicker");
         if(editBox) editBox.value = pages[currentPage][idx].text;
@@ -243,9 +254,212 @@ function setupRotate(div, idx) {
     h.addEventListener("touchstart", start, { passive: false });
 }
 
+// Floating editor: viewport-relative movement, independent of board zoom.
+let editPanelPosition = null;
+let editPanelDrag = null;
+
+function keepEditPanelOnScreen(position = editPanelPosition) {
+    const panel = get("editPanel");
+    const board = get("boardContainer");
+    if (!panel || !board || !panel.getClientRects().length) return;
+    const bounds = board.getBoundingClientRect();
+    const rect = panel.getBoundingClientRect();
+    const width = Math.min(bounds.width, document.documentElement.clientWidth - bounds.left);
+    const height = Math.min(bounds.height, document.documentElement.clientHeight - bounds.top);
+    const margin = 8;
+    const left = Math.max(margin, Math.min(position ? position.x : rect.left - bounds.left,
+        width - rect.width - margin));
+    const top = Math.max(margin, Math.min(position ? position.y : rect.top - bounds.top,
+        height - rect.height - margin));
+    panel.style.right = "auto";
+    panel.style.left = left + "px";
+    panel.style.top = top + "px";
+    editPanelPosition = { x: left, y: top };
+}
+
+function setupEditPanelDrag() {
+    const panel = get("editPanel");
+    const handle = get("editPanelHandle");
+    const board = get("boardContainer");
+    if (!panel || !handle || !board) return;
+
+    handle.addEventListener("pointerdown", (e) => {
+        if (!e.isPrimary || e.button !== 0 || editPanelDrag) return;
+        const rect = panel.getBoundingClientRect();
+        editPanelDrag = { id: e.pointerId, x: e.clientX - rect.left, y: e.clientY - rect.top };
+        handle.setPointerCapture(e.pointerId);
+        panel.classList.add("is-dragging");
+        e.preventDefault();
+    });
+
+    handle.addEventListener("pointermove", (e) => {
+        if (!editPanelDrag || editPanelDrag.id !== e.pointerId) return;
+        const bounds = board.getBoundingClientRect();
+        keepEditPanelOnScreen({
+            x: e.clientX - bounds.left - editPanelDrag.x,
+            y: e.clientY - bounds.top - editPanelDrag.y
+        });
+    });
+
+    const endDrag = (e) => {
+        if (!editPanelDrag || editPanelDrag.id !== e.pointerId) return;
+        editPanelDrag = null;
+        panel.classList.remove("is-dragging");
+        if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
+    };
+    handle.addEventListener("pointerup", endDrag);
+    handle.addEventListener("pointercancel", endDrag);
+    handle.addEventListener("lostpointercapture", endDrag);
+    window.addEventListener("resize", () => keepEditPanelOnScreen());
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener("resize", () => keepEditPanelOnScreen());
+    }
+}
+
+// Board backgrounds are independent of sticky-note colors and the floating editor.
+const wallpaperPresets = [
+    {id:"white", name:"White", color:"#ffffff"},
+    {id:"cream", name:"Warm Cream", color:"#faf0dc"},
+    {id:"blue", name:"Sky Blue", color:"#dbeafe"},
+    {id:"sage", name:"Soft Sage", color:"#dce9db"},
+    {id:"lavender", name:"Lavender", color:"#e9e1fa"},
+    {id:"pink", name:"Blush Pink", color:"#f9e1e6"},
+    {id:"grid", name:"Graph Paper", color:"#fcfdff", image:"linear-gradient(#cbd8e7 1px, transparent 1px), linear-gradient(90deg, #cbd8e7 1px, transparent 1px)", size:"24px 24px", repeat:"repeat"},
+    {id:"cork", name:"Cork Board", color:"#c99969", image:"linear-gradient(125deg, #e0b789, #bd8855)"},
+    {id:"sunrise", name:"Sunrise", color:"#f6dfd3", image:"linear-gradient(135deg, #fff0bd, #f5c9d7 55%, #d6d8fa)"},
+    {id:"slate", name:"Dark Slate", color:"#344155"}
+];
+let wallpaperLoading = false;
+function wallpaperDesign(value) {
+    if (typeof value === "string" && value.startsWith("data:image/jpeg;base64,")) {
+        return {color:"#ffffff", image:`url("${value}")`};
+    }
+    return wallpaperPresets.find(p => p.id === value) || wallpaperPresets[0];
+}
+function paintWallpaper(el, design) {
+    el.style.backgroundColor = design.color;
+    el.style.backgroundImage = design.image || "none";
+    el.style.backgroundSize = design.size || "cover";
+    el.style.backgroundRepeat = design.repeat || "no-repeat";
+    el.style.backgroundPosition = "center";
+}
+function applyBoardWallpaper() {
+    const value = boardWallpapers[currentPage] || "white";
+    const design = wallpaperDesign(value);
+    paintWallpaper(get("page"), design);
+    // Fill the area outside the page when zoomed out.
+    get("boardContainer").style.backgroundColor = design.color;
+    document.querySelectorAll(".wallpaperOption").forEach(btn => {
+        btn.setAttribute("aria-pressed", String(btn.dataset.wallpaper === value));
+    });
+    get("uploadWallpaperBtn").textContent = value.startsWith("data:image/") ? "Replace uploaded image" : "Upload your own image";
+}
+function setWallpaperStatus(message) { get("wallpaperStatus").textContent = message; }
+function persistWallpapers(next) {
+    try { localStorage.setItem(WALLPAPER_KEY, JSON.stringify(next)); return true; }
+    catch (e) { return false; }
+}
+function changeWallpaper(value, targetBoard = currentPage) {
+    const next = boardWallpapers.slice();
+    next[targetBoard] = value;
+    if (!persistWallpapers(next)) {
+        setWallpaperStatus("Could not save wallpaper. Browser storage may be full or blocked. Try a smaller image or a preset.");
+        return false;
+    }
+    boardWallpapers = next;
+    applyBoardWallpaper();
+    setWallpaperStatus("Wallpaper saved for this board.");
+    return true;
+}
+function setWallpaperMenu(open, focus = false) {
+    get("wallpaperMenu").hidden = !open;
+    get("wallpaperBtn").setAttribute("aria-expanded", String(open));
+    if (open && !wallpaperLoading) setWallpaperStatus("");
+    if (focus) get("wallpaperBtn").focus();
+}
+function prepareWallpaperImage(file) {
+    return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+            try {
+                const scale = Math.min(1, 1920 / Math.max(img.naturalWidth, img.naturalHeight));
+                const canvas = document.createElement("canvas");
+                canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+                canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+                const ctx = canvas.getContext("2d");
+                ctx.fillStyle = "#ffffff";
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                const data = canvas.toDataURL("image/jpeg", .82);
+                if (!data.startsWith("data:image/jpeg;base64,")) throw new Error("Image encoding failed");
+                resolve(data);
+            } catch (e) { reject(e); }
+            finally { URL.revokeObjectURL(url); }
+        };
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Invalid image")); };
+        img.src = url;
+    });
+}
+function setupWallpaperMenu() {
+    const options = get("wallpaperOptions");
+    wallpaperPresets.forEach(preset => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "wallpaperOption";
+        btn.dataset.wallpaper = preset.id;
+        btn.setAttribute("aria-pressed", "false");
+        const swatch = document.createElement("span");
+        swatch.className = "wallpaperSwatch";
+        swatch.setAttribute("aria-hidden", "true");
+        paintWallpaper(swatch, preset);
+        btn.append(swatch, document.createTextNode(preset.name));
+        btn.addEventListener("click", () => changeWallpaper(preset.id));
+        options.appendChild(btn);
+    });
+    get("wallpaperBtn").addEventListener("click", () => setWallpaperMenu(get("wallpaperMenu").hidden));
+    get("closeWallpaperBtn").addEventListener("click", () => setWallpaperMenu(false, true));
+    document.addEventListener("pointerdown", e => {
+        if (!get("wallpaperControl").contains(e.target)) setWallpaperMenu(false);
+    });
+    document.addEventListener("keydown", e => {
+        if (e.key === "Escape" && !get("wallpaperMenu").hidden) setWallpaperMenu(false, true);
+    });
+    const input = get("wallpaperFile");
+    get("uploadWallpaperBtn").addEventListener("click", () => input.click());
+    input.addEventListener("change", async () => {
+        const file = input.files[0];
+        input.value = "";
+        if (!file || wallpaperLoading) return;
+        const target = currentPage;
+        const targetNotes = pages[target];
+        const startingValue = boardWallpapers[target];
+        wallpaperLoading = true;
+        get("uploadWallpaperBtn").disabled = true;
+        setWallpaperStatus("Preparing image…");
+        try {
+            if (!/^image\/(png|jpeg|webp|gif|bmp|x-ms-bmp)$/.test(file.type)) throw new Error("Unsupported image");
+            if (file.size > 30 * 1024 * 1024) { setWallpaperStatus("Choose an image smaller than 30 MB."); return; }
+            const data = await prepareWallpaperImage(file);
+            const index = pages.indexOf(targetNotes);
+            if (index === -1 || boardWallpapers[index] !== startingValue) return;
+            changeWallpaper(data, index);
+        } catch (e) { setWallpaperStatus("Could not open this image. Try a PNG, JPG or WebP file."); }
+        finally { wallpaperLoading = false; get("uploadWallpaperBtn").disabled = false; }
+    });
+}
+function clearBoardSelection() {
+    selectedIndex = null;
+    get("editPanel").style.display = "none";
+    setWallpaperMenu(false);
+}
+
 // 5. GLOBAL INITIALIZATION
 document.addEventListener("DOMContentLoaded", () => {
-    const clickEvent = ('ontouchstart' in window) ? 'touchstart' : 'click';
+    // Click supports both mouse and touch, including hybrid touchscreen laptops.
+    const clickEvent = "click";
+    setupEditPanelDrag();
+    setupWallpaperMenu();
 
     // Helper to safely attach events
     const safeBind = (id, event, fn) => {
@@ -254,7 +468,10 @@ document.addEventListener("DOMContentLoaded", () => {
     };
 
     safeBind("addPageBtn", clickEvent, () => {
+        clearBoardSelection();
         pages.push([]);
+        boardWallpapers.push("white");
+        persistWallpapers(boardWallpapers);
         currentPage = pages.length - 1;
         renderPage();
         saveData();
@@ -262,7 +479,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
     safeBind("deletePageBtn", clickEvent, () => {
         if (pages.length > 1) {
+            clearBoardSelection();
             pages.splice(currentPage, 1);
+            boardWallpapers.splice(currentPage, 1);
+            persistWallpapers(boardWallpapers);
             currentPage = Math.max(0, currentPage - 1);
             renderPage();
             saveData();
@@ -272,6 +492,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     safeBind("backBtn", clickEvent, () => {
+        setWallpaperMenu(false);
         const container = get("boardContainer");
         const cover = get("coverScreen");
         if(container) container.style.display = "none";
@@ -286,11 +507,11 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     safeBind("leftArrow", clickEvent, () => {
-        if (currentPage > 0) { currentPage--; renderPage(); }
+        if (currentPage > 0) { clearBoardSelection(); currentPage--; renderPage(); }
     });
 
     safeBind("rightArrow", clickEvent, () => {
-        if (currentPage < pages.length - 1) { currentPage++; renderPage(); }
+        if (currentPage < pages.length - 1) { clearBoardSelection(); currentPage++; renderPage(); }
     });
 
     safeBind("zoomInBtn", "click", () => { zoomLevel = Math.min(zoomLevel + 0.1, 3); updateZoom(); });

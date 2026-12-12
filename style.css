@@ -326,3 +326,83 @@ html, body{
     #layerControls button { width: 100%; margin: 3px 0; padding: 5px; cursor: pointer; font-size: 8px;}
 
 }   
+
+/* Move the floating editor independently of the zoomed bulletin board. */
+#editPanel {
+    max-width: calc(100% - 16px);
+    max-height: calc(100% - 16px);
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+#editPanelHandle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 24px;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+#editPanelHandle label { cursor: inherit; }
+#editPanelHandle .panelGrip { color: #777; font-size: 18px; line-height: 1; }
+#editPanel.is-dragging, #editPanel.is-dragging #editPanelHandle {
+    cursor: grabbing;
+    user-select: none;
+    -webkit-user-select: none;
+}
+@media (pointer: coarse), (any-pointer: coarse) {
+    #editPanel { font-size: 15px; }
+    #editPanelHandle { min-height: 40px; }
+    #noteEditBox { font-size: 16px; }
+    #colorPicker, #layerControls button { min-height: 36px; }
+    #layerControls button { font-size: 14px; }
+}
+
+
+/* Board wallpaper picker stays fixed above the zoomed board. */
+#wallpaperControl {
+    position: absolute;
+    top: 16px;
+    right: 18px;
+    z-index: 110;
+    font: 14px Arial, sans-serif;
+    color: #222;
+}
+#wallpaperControl button { font: inherit; cursor: pointer; touch-action: manipulation; }
+#wallpaperBtn {
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    margin-left: auto; min-height: 42px; padding: 8px 14px;
+    background: #fff; border: 1px solid #d7e0ef; border-radius: 9px;
+    color: #355d9a; font-weight: bold !important;
+    box-shadow: 0 2px 9px rgba(0,0,0,.13);
+}
+#wallpaperBtn:hover, #wallpaperBtn[aria-expanded="true"] { background: #eef5ff; }
+#wallpaperMenu {
+    position: absolute; right: 0; top: calc(100% + 8px);
+    width: 300px; max-width: calc(100vw - 24px);
+    max-height: calc(100vh - 78px); max-height: calc(100dvh - 78px);
+    overflow: auto; overscroll-behavior: contain;
+    padding: 14px; background: #fff; border-radius: 12px;
+    border: 1px solid #e0e5ed; box-shadow: 0 5px 24px rgba(0,0,0,.2);
+}
+#wallpaperMenu[hidden] { display: none; }
+.wallpaperHeader { display: flex; align-items: center; justify-content: space-between; }
+#closeWallpaperBtn { border: 0; border-radius: 6px; background: #f0f2f5; width: 34px; height: 34px; font-size: 22px !important; }
+.wallpaperHint { font-size: 12px; color: #555; margin: 5px 0 12px; }
+#wallpaperOptions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.wallpaperOption { display: flex; flex-direction: column; gap: 5px; align-items: stretch; padding: 5px; border: 2px solid #e3e6eb; border-radius: 8px; background: #fff; color: #333; font-size: 12px !important; }
+.wallpaperOption[aria-pressed="true"] { border-color: #5087dc; background: #edf4ff; }
+.wallpaperSwatch { display: block; height: 40px; border: 1px solid rgba(0,0,0,.1); border-radius: 4px; background-position: center; }
+#uploadWallpaperBtn { margin-top: 12px; width: 100%; min-height: 42px; border: 1px dashed #7296ce; color: #355d9a; border-radius: 7px; background: #f5f9ff; }
+#uploadWallpaperBtn:disabled { opacity: .6; cursor: wait; }
+#wallpaperStatus { margin: 8px 0 0; font-size: 12px; color: #555; overflow-wrap: anywhere; }
+#wallpaperStatus:empty { display: none; }
+#wallpaperControl button:focus-visible { outline: 2px solid #2864c1; outline-offset: 2px; }
+#page { background-position: center; background-repeat: no-repeat; background-size: cover; }
+@media (max-width: 480px) {
+    #wallpaperControl { top: 12px; right: 8px; }
+    #wallpaperBtn { padding: 6px 8px; font-size: 12px; gap: 4px; min-height: 44px; }
+    #wallpaperBtn span { max-width: 76px; text-align: left; }
+}

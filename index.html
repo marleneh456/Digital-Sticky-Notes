@@ -61,11 +61,29 @@
 
     <button id="rightArrow" class="nav-arrow">&#11106;</button>
 
+    <div id="wallpaperControl">
+        <button id="wallpaperBtn" type="button" aria-expanded="false" aria-controls="wallpaperMenu">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m4 18 5-5 4 4 4-6 4 5"/></svg>
+            <span>Board Wallpaper</span>
+        </button>
+        <div id="wallpaperMenu" hidden>
+            <div class="wallpaperHeader"><strong>Board Wallpaper</strong><button id="closeWallpaperBtn" type="button" aria-label="Close wallpaper menu">×</button></div>
+            <p class="wallpaperHint">Choose a background for this board.</p>
+            <div id="wallpaperOptions" role="group" aria-label="Wallpaper options"></div>
+            <button id="uploadWallpaperBtn" type="button">Upload your own image</button>
+            <input id="wallpaperFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" hidden>
+            <p id="wallpaperStatus" role="status" aria-live="polite"></p>
+        </div>
+    </div>
+
     <div id="editPanel">
-        <label>Edit Note</label><br>
+        <div id="editPanelHandle" title="Drag to move the Edit Note panel">
+            <label for="noteEditBox">Edit Note</label>
+            <span class="panelGrip" aria-hidden="true">⠿</span>
+        </div>
         <textarea id="noteEditBox" rows="4"></textarea>
         <br><br>
-        <label>Note Color</label>
+        <label for="colorPicker">Note Color</label>
         <input type="color" id="colorPicker">
         <br><br>
         <div id="layerControls">
