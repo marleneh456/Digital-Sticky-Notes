@@ -406,3 +406,6 @@ html, body{
     #wallpaperBtn { padding: 6px 8px; font-size: 12px; gap: 4px; min-height: 44px; }
     #wallpaperBtn span { max-width: 76px; text-align: left; }
 }
+#exportStatus { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); z-index:200; background:#25384c; color:#fff; padding:12px 18px; border-radius:9px; max-width:calc(100vw - 28px); text-align:center; font:14px Arial,sans-serif; box-shadow:0 3px 12px #0003; pointer-events:none; }
+#exportStatus[hidden] { display:none; }
+#downloadBtn:disabled { cursor:wait; opacity:.65; }

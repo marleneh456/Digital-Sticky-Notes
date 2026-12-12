@@ -86,13 +86,14 @@ function renderPage() {
         if (d < 0) d += 360;
 
         div.innerHTML = `
-            <div class="noteContent">${note.text}</div>
+            <div class="noteContent"></div>
             <button class="deleteBtn" style="pointer-events: auto;">×</button>
             <div class="resizeHandle" style="pointer-events: auto;"></div>
             <div class="rotateHandle" style="pointer-events: auto;"></div>
             <div class="rotateLabel">${d}°</div>
         `;
 
+        div.querySelector(".noteContent").textContent = note.text;
         const selectHandler = (e) => {
             if (e.target.classList.contains("deleteBtn") || e.target.className.includes("Handle")) return;
             e.stopPropagation();
@@ -330,8 +331,88 @@ const wallpaperPresets = [
     {id:"slate", name:"Dark Slate", color:"#344155"}
 ];
 let wallpaperLoading = false;
+let exportingBoard = false;
+let exportStatusTimer;
+function isGifWallpaper(value) { return typeof value === "string" && (value.startsWith("gif:") || value.startsWith("data:image/gif")); }
+function showExportStatus(message) {
+    const el = get("exportStatus"); clearTimeout(exportStatusTimer);
+    el.textContent = message; el.hidden = !message;
+}
+// Store original animated GIF files in IndexedDB, not a canvas snapshot.
+// The small reference in localStorage keeps the existing per-board format.
+const gifURLs = new Map();
+const gifPending = new Map();
+let gifDBPromise;
+function openGifDB() {
+    if (!gifDBPromise) gifDBPromise = new Promise((resolve, reject) => {
+        const request = indexedDB.open("stickyBoardWallpaperFiles", 1);
+        request.onupgradeneeded = () => request.result.createObjectStore("gifs");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+        request.onblocked = () => reject(new Error("Wallpaper storage blocked"));
+    });
+    return gifDBPromise;
+}
+async function saveGif(file) {
+    const key = "gif:" + Date.now() + "-" + Math.random().toString(36).slice(2);
+    try {
+        const db = await openGifDB();
+        await new Promise((resolve, reject) => {
+            const tx = db.transaction("gifs", "readwrite");
+            tx.objectStore("gifs").put(file, key);
+            tx.oncomplete = resolve;
+            tx.onerror = tx.onabort = () => reject(tx.error);
+        });
+        gifURLs.set(key, URL.createObjectURL(file));
+        return key;
+    } catch (e) {
+        // A small GIF can still be saved if IndexedDB is unavailable.
+        return await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve("data:image/gif;base64," + String(reader.result).split(",")[1]);
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(file);
+        });
+    }
+}
+function removeUnusedGif(key) {
+    if (typeof key !== "string" || !key.startsWith("gif:") || boardWallpapers.includes(key)) return;
+    if (gifURLs.has(key)) URL.revokeObjectURL(gifURLs.get(key));
+    gifURLs.delete(key);
+    openGifDB().then(db => db.transaction("gifs", "readwrite").objectStore("gifs").delete(key)).catch(() => {});
+}
+function loadGif(key) {
+    if (gifURLs.has(key)) return Promise.resolve(gifURLs.get(key));
+    if (!gifPending.has(key)) {
+        const pending = openGifDB().then(db => new Promise((resolve, reject) => {
+            const request = db.transaction("gifs", "readonly").objectStore("gifs").get(key);
+            request.onsuccess = () => request.result ? resolve(request.result) : reject(new Error("GIF not found"));
+            request.onerror = () => reject(request.error);
+        })).then(blob => {
+            if (!boardWallpapers.includes(key)) throw new Error("GIF no longer used");
+            const url = URL.createObjectURL(blob);
+            gifURLs.set(key, url);
+            return url;
+        }).finally(() => gifPending.delete(key));
+        gifPending.set(key, pending);
+    }
+    return gifPending.get(key);
+}
+function validateGif(file) {
+    return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => { URL.revokeObjectURL(url); resolve(); };
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Invalid GIF")); };
+        img.src = url;
+    });
+}
 function wallpaperDesign(value) {
-    if (typeof value === "string" && value.startsWith("data:image/jpeg;base64,")) {
+    if (typeof value === "string" && value.startsWith("gif:")) {
+        const url = gifURLs.get(value);
+        return {color:"#ffffff", image:url ? `url("${url}")` : "none"};
+    }
+    if (typeof value === "string" && /^data:image\/(jpeg|gif);base64,/.test(value)) {
         return {color:"#ffffff", image:`url("${value}")`};
     }
     return wallpaperPresets.find(p => p.id === value) || wallpaperPresets[0];
@@ -347,12 +428,20 @@ function applyBoardWallpaper() {
     const value = boardWallpapers[currentPage] || "white";
     const design = wallpaperDesign(value);
     paintWallpaper(get("page"), design);
+    if (value.startsWith("gif:") && !gifURLs.has(value)) {
+        loadGif(value).then(() => {
+            if (boardWallpapers[currentPage] === value) paintWallpaper(get("page"), wallpaperDesign(value));
+        }).catch(() => {
+            if (boardWallpapers[currentPage] === value) setWallpaperStatus("Saved GIF unavailable. Please upload it again.");
+        });
+    }
     // Fill the area outside the page when zoomed out.
     get("boardContainer").style.backgroundColor = design.color;
     document.querySelectorAll(".wallpaperOption").forEach(btn => {
         btn.setAttribute("aria-pressed", String(btn.dataset.wallpaper === value));
     });
-    get("uploadWallpaperBtn").textContent = value.startsWith("data:image/") ? "Replace uploaded image" : "Upload your own image";
+    if (!exportingBoard) get("downloadBtn").textContent = isGifWallpaper(value) ? "Download Board (GIF)" : "Download Board";
+    get("uploadWallpaperBtn").textContent = (value.startsWith("data:image/") || value.startsWith("gif:")) ? "Replace image or GIF" : "Upload image or GIF";
 }
 function setWallpaperStatus(message) { get("wallpaperStatus").textContent = message; }
 function persistWallpapers(next) {
@@ -361,6 +450,7 @@ function persistWallpapers(next) {
 }
 function changeWallpaper(value, targetBoard = currentPage) {
     const next = boardWallpapers.slice();
+    const previous = next[targetBoard];
     next[targetBoard] = value;
     if (!persistWallpapers(next)) {
         setWallpaperStatus("Could not save wallpaper. Browser storage may be full or blocked. Try a smaller image or a preset.");
@@ -368,6 +458,7 @@ function changeWallpaper(value, targetBoard = currentPage) {
     }
     boardWallpapers = next;
     applyBoardWallpaper();
+    removeUnusedGif(previous);
     setWallpaperStatus("Wallpaper saved for this board.");
     return true;
 }
@@ -438,13 +529,22 @@ function setupWallpaperMenu() {
         get("uploadWallpaperBtn").disabled = true;
         setWallpaperStatus("Preparing image…");
         try {
-            if (!/^image\/(png|jpeg|webp|gif|bmp|x-ms-bmp)$/.test(file.type)) throw new Error("Unsupported image");
+            const header = String.fromCharCode(...new Uint8Array(await file.slice(0, 6).arrayBuffer()));
+            const isGif = /^GIF8[79]a$/.test(header);
+            if (!isGif && !/^image\/(png|jpeg|webp|bmp|x-ms-bmp)$/.test(file.type) && !/\.(png|jpe?g|webp|bmp)$/i.test(file.name)) throw new Error("Unsupported image");
             if (file.size > 30 * 1024 * 1024) { setWallpaperStatus("Choose an image smaller than 30 MB."); return; }
-            const data = await prepareWallpaperImage(file);
+            let data;
+            if (isGif) {
+                const gif = file.type === "image/gif" ? file : new Blob([file], {type:"image/gif"});
+                await validateGif(gif);
+                data = await saveGif(gif);
+            } else {
+                data = await prepareWallpaperImage(file);
+            }
             const index = pages.indexOf(targetNotes);
-            if (index === -1 || boardWallpapers[index] !== startingValue) return;
-            changeWallpaper(data, index);
-        } catch (e) { setWallpaperStatus("Could not open this image. Try a PNG, JPG or WebP file."); }
+            if (index === -1 || boardWallpapers[index] !== startingValue) { removeUnusedGif(data); return; }
+            if (!changeWallpaper(data, index)) removeUnusedGif(data);
+        } catch (e) { setWallpaperStatus("Could not open this image. Try a GIF, PNG, JPG or WebP file."); }
         finally { wallpaperLoading = false; get("uploadWallpaperBtn").disabled = false; }
     });
 }
@@ -481,8 +581,9 @@ document.addEventListener("DOMContentLoaded", () => {
         if (pages.length > 1) {
             clearBoardSelection();
             pages.splice(currentPage, 1);
-            boardWallpapers.splice(currentPage, 1);
+            const [removedWallpaper] = boardWallpapers.splice(currentPage, 1);
             persistWallpapers(boardWallpapers);
+            removeUnusedGif(removedWallpaper);
             currentPage = Math.max(0, currentPage - 1);
             renderPage();
             saveData();
@@ -551,26 +652,23 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     safeBind("downloadBtn", "click", async () => {
-        if (typeof html2canvas === "undefined") {
-            alert("Download library is still loading...");
-            return;
-        }
-        const page = get("page");
-        if(!page) return;
-        const originalTransform = page.style.transform;
-        page.style.transform = "scale(1)";
-        document.querySelectorAll(".noteItem").forEach(n => n.classList.remove("selected"));
-
+        if (exportingBoard) return;
+        const page = get("page"), button = get("downloadBtn");
+        const value = boardWallpapers[currentPage] || "white";
+        const snapshot = {wallpaper:value, design:wallpaperDesign(value), notes:pages[currentPage].map(n=>({...n})), width:page.clientWidth, height:page.clientHeight, boardNumber:currentPage+1, source:null, progress:showExportStatus};
+        if (!snapshot.width || !snapshot.height) return;
+        exportingBoard = true; button.disabled = true; button.textContent = "Preparing download…";
+        showExportStatus("Preparing board…");
         try {
-            const canvas = await window.html2canvas(page, { useCORS: true, scale: 2 });
-            const link = document.createElement("a");
-            link.download = `board-${currentPage + 1}.png`;
-            link.href = canvas.toDataURL("image/png");
-            link.click();
-        } catch (err) {
-            console.error(err);
-        } finally {
-            page.style.transform = originalTransform;
+            if (value.startsWith("gif:")) snapshot.source = await loadGif(value);
+            else if (value.startsWith("data:image/")) snapshot.source = value;
+            await window.exportStickyBoard(snapshot);
+            showExportStatus(isGifWallpaper(value) ? "GIF download created." : "PNG download created.");
+        } catch(err) { console.error(err); showExportStatus("Download failed: " + (err.message || "Try a smaller wallpaper.")); }
+        finally {
+            exportingBoard = false; button.disabled = false;
+            button.textContent = isGifWallpaper(boardWallpapers[currentPage] || "white") ? "Download Board (GIF)" : "Download Board";
+            exportStatusTimer = setTimeout(()=>showExportStatus(""),6000);
         }
     });
 
