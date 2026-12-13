@@ -429,3 +429,20 @@ html, body{
     .boardImage .deleteBtn { width:30px; height:30px; }
     .boardImage .rotateHandle { width:26px; height:26px; }
 }
+
+/* Keep the entire download label visible in both PNG and GIF modes. */
+#downloadBtn {
+    width: max-content;
+    min-width: 150px;
+    max-width: calc(100% - 20px);
+    height: auto;
+    min-height: 30px;
+    padding: 5px 16px;
+    line-height: 1.25;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    vertical-align: middle;
+}
+@media (max-width: 1300px) and (max-height: 2700px) {
+    #downloadBtn { min-width: 120px; min-height: 20px; padding: 4px 12px; }
+}
