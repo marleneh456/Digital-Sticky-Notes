@@ -68,15 +68,16 @@ function renderPage() {
 
     pages[currentPage].forEach((note, idx) => {
         const div = document.createElement("div");
-        div.className = "noteItem";
+        const isImage = note.type === "image";
+        div.className = isImage ? "noteItem boardImage" : "noteItem";
         if (selectedIndex === idx) div.classList.add("selected");
 
         div.style.cssText = `
             left: ${note.x}px;
             top: ${note.y}px;
-            width: ${note.size}px;
-            height: ${note.size}px;
-            background-color: ${note.color};
+            width: ${isImage ? note.width : note.size}px;
+            height: ${isImage ? note.height : note.size}px;
+            background-color: ${isImage ? "transparent" : note.color};
             transform: rotate(${note.rotation || 0}deg);
             position: absolute;
             touch-action: none;
@@ -93,7 +94,15 @@ function renderPage() {
             <div class="rotateLabel">${d}°</div>
         `;
 
-        div.querySelector(".noteContent").textContent = note.text;
+        if (isImage) {
+            const img = document.createElement("img");
+            img.className = "imageContent";
+            img.alt = note.name || "Board image";
+            img.draggable = false;
+            div.querySelector(".noteContent").replaceWith(img);
+            resolveMedia(note.source).then(src => { if (img.isConnected) img.src = src; })
+                .catch(() => { if (img.isConnected) { img.alt = "Saved image unavailable. Upload it again."; showExportStatus(img.alt); } });
+        } else div.querySelector(".noteContent").textContent = note.text;
         const selectHandler = (e) => {
             if (e.target.classList.contains("deleteBtn") || e.target.className.includes("Handle")) return;
             e.stopPropagation();
@@ -105,15 +114,17 @@ function renderPage() {
         container.appendChild(div);
         
         setupDrag(div, idx);
-        setupResize(div, idx);
+        if (isImage) setupImageResize(div, idx);
+        else setupResize(div, idx);
         setupRotate(div, idx);
         
         const dBtn = div.querySelector(".deleteBtn");
         if(dBtn) {
             dBtn.onclick = (e) => {
                 e.stopPropagation();
-                pages[currentPage].splice(idx, 1);
-                selectedIndex = null;
+                const [removed] = pages[currentPage].splice(idx, 1);
+                clearBoardSelection();
+                if (removed.type === "image") removeUnusedGif(removed.source);
                 renderPage();
                 saveData();
             };
@@ -136,12 +147,16 @@ function selectNote(idx) {
     
     const panel = get("editPanel");
     if (panel) {
+        const item = pages[currentPage][idx];
+        const isImage = item.type === "image";
+        get("editPanelTitle").textContent = isImage ? "Edit Image" : "Edit Note";
+        get("noteFields").hidden = isImage;
         panel.style.display = "block";
         keepEditPanelOnScreen();
         const editBox = get("noteEditBox");
         const picker = get("colorPicker");
-        if(editBox) editBox.value = pages[currentPage][idx].text;
-        if(picker) picker.value = pages[currentPage][idx].color;
+        if(!isImage && editBox) editBox.value = item.text;
+        if(!isImage && picker) picker.value = item.color;
     }
 }
 
@@ -188,13 +203,45 @@ function setupDrag(div, idx) {
 
         const endDrag = (me) => { 
             div.style.zIndex = ""; 
-            div.releasePointerCapture(me.pointerId);
+            if (div.hasPointerCapture(me.pointerId)) div.releasePointerCapture(me.pointerId);
             div.removeEventListener("pointermove", moveDrag);
+            div.removeEventListener("pointerup", endDrag);
+            div.removeEventListener("pointercancel", endDrag);
             saveData(); 
         };
 
         div.addEventListener("pointermove", moveDrag);
         div.addEventListener("pointerup", endDrag, {once:true});
+        div.addEventListener("pointercancel", endDrag, {once:true});
+    });
+}
+
+function setupImageResize(div, idx) {
+    const handle = div.querySelector(".resizeHandle");
+    handle.addEventListener("pointerdown", e => {
+        if (!e.isPrimary || e.button !== 0) return;
+        e.preventDefault(); e.stopPropagation();
+        const item = pages[currentPage][idx];
+        const startX = e.clientX, startY = e.clientY, w = item.width, h = item.height;
+        const angle = (item.rotation || 0) * Math.PI / 180;
+        handle.setPointerCapture(e.pointerId);
+        const move = ev => {
+            if (ev.pointerId !== e.pointerId) return;
+            const dx = (ev.clientX - startX) / zoomLevel, dy = (ev.clientY - startY) / zoomLevel;
+            const x = dx * Math.cos(angle) + dy * Math.sin(angle), y = -dx * Math.sin(angle) + dy * Math.cos(angle);
+            const scale = Math.max(30 / Math.max(w,h), Math.min(4000 / Math.max(w,h), 1 + (x*w + y*h)/(w*w+h*h)));
+            item.width = w * scale; item.height = h * scale;
+            div.style.width = item.width + "px"; div.style.height = item.height + "px";
+        };
+        const stop = ev => {
+            if (ev.pointerId !== e.pointerId) return;
+            handle.removeEventListener("pointermove", move);
+            for (const type of ["pointerup","pointercancel","lostpointercapture"]) handle.removeEventListener(type, stop);
+            if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
+            saveData();
+        };
+        handle.addEventListener("pointermove", move);
+        for (const type of ["pointerup","pointercancel","lostpointercapture"]) handle.addEventListener(type, stop);
     });
 }
 
@@ -353,8 +400,8 @@ function openGifDB() {
     });
     return gifDBPromise;
 }
-async function saveGif(file) {
-    const key = "gif:" + Date.now() + "-" + Math.random().toString(36).slice(2);
+async function saveGif(file, isGif = true) {
+    const key = (isGif ? "gif:" : "image:") + Date.now() + "-" + Math.random().toString(36).slice(2);
     try {
         const db = await openGifDB();
         await new Promise((resolve, reject) => {
@@ -369,14 +416,15 @@ async function saveGif(file) {
         // A small GIF can still be saved if IndexedDB is unavailable.
         return await new Promise((resolve, reject) => {
             const reader = new FileReader();
-            reader.onload = () => resolve("data:image/gif;base64," + String(reader.result).split(",")[1]);
+            reader.onload = () => resolve(String(reader.result));
             reader.onerror = () => reject(reader.error);
             reader.readAsDataURL(file);
         });
     }
 }
+function mediaKeyUsed(key) { return boardWallpapers.includes(key) || pages.some(items => items.some(item => item.type === "image" && item.source === key)); }
 function removeUnusedGif(key) {
-    if (typeof key !== "string" || !key.startsWith("gif:") || boardWallpapers.includes(key)) return;
+    if (typeof key !== "string" || !/^(gif|image):/.test(key) || mediaKeyUsed(key)) return;
     if (gifURLs.has(key)) URL.revokeObjectURL(gifURLs.get(key));
     gifURLs.delete(key);
     openGifDB().then(db => db.transaction("gifs", "readwrite").objectStore("gifs").delete(key)).catch(() => {});
@@ -389,7 +437,7 @@ function loadGif(key) {
             request.onsuccess = () => request.result ? resolve(request.result) : reject(new Error("GIF not found"));
             request.onerror = () => reject(request.error);
         })).then(blob => {
-            if (!boardWallpapers.includes(key)) throw new Error("GIF no longer used");
+            if (!mediaKeyUsed(key)) throw new Error("Image no longer used");
             const url = URL.createObjectURL(blob);
             gifURLs.set(key, url);
             return url;
@@ -398,6 +446,9 @@ function loadGif(key) {
     }
     return gifPending.get(key);
 }
+function resolveMedia(key) { return /^(gif|image):/.test(key) ? loadGif(key) : Promise.resolve(key); }
+function boardHasGif(index = currentPage) { return isGifWallpaper(boardWallpapers[index]) || pages[index].some(item => item.type === "image" && item.isGif); }
+function refreshDownloadLabel() { if (!exportingBoard) get("downloadBtn").textContent = boardHasGif() ? "Download Board (GIF)" : "Download Board"; }
 function validateGif(file) {
     return new Promise((resolve, reject) => {
         const url = URL.createObjectURL(file);
@@ -440,7 +491,7 @@ function applyBoardWallpaper() {
     document.querySelectorAll(".wallpaperOption").forEach(btn => {
         btn.setAttribute("aria-pressed", String(btn.dataset.wallpaper === value));
     });
-    if (!exportingBoard) get("downloadBtn").textContent = isGifWallpaper(value) ? "Download Board (GIF)" : "Download Board";
+    refreshDownloadLabel();
     get("uploadWallpaperBtn").textContent = (value.startsWith("data:image/") || value.startsWith("gif:")) ? "Replace image or GIF" : "Upload image or GIF";
 }
 function setWallpaperStatus(message) { get("wallpaperStatus").textContent = message; }
@@ -548,6 +599,47 @@ function setupWallpaperMenu() {
         finally { wallpaperLoading = false; get("uploadWallpaperBtn").disabled = false; }
     });
 }
+function inspectImage(file) {
+    return new Promise((resolve,reject) => {
+        const url = URL.createObjectURL(file), img = new Image();
+        img.onload = () => { URL.revokeObjectURL(url); resolve({width:img.naturalWidth,height:img.naturalHeight}); };
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("This image format could not be opened by your browser.")); };
+        img.src = url;
+    });
+}
+function setupBoardImageUpload() {
+    const input = get("boardImageFile"), button = get("addImageBtn");
+    button.addEventListener("click", () => input.click());
+    input.addEventListener("change", async () => {
+        const files = [...input.files]; input.value = "";
+        if (!files.length || button.disabled) return;
+        const target = pages[currentPage];
+        button.disabled = true;
+        let added = 0, errors = [];
+        for (const original of files) {
+            let key, item;
+            try {
+                if (original.size > 30 * 1024 * 1024) throw new Error("Choose an image smaller than 30 MB.");
+                const header = String.fromCharCode(...new Uint8Array(await original.slice(0,6).arrayBuffer()));
+                const isGif = /^GIF8[79]a$/.test(header);
+                const file = isGif && original.type !== "image/gif" ? new Blob([original], {type:"image/gif"}) : original;
+                const dimensions = await inspectImage(file);
+                if (!dimensions.width || !dimensions.height) throw new Error("Invalid image size.");
+                key = await saveGif(file, isGif);
+                if (!pages.includes(target)) { removeUnusedGif(key); break; }
+                const page = get("page"), fit = Math.min(1, 280/dimensions.width, 280/dimensions.height, Math.max(40,page.clientWidth-40)/dimensions.width, Math.max(40,page.clientHeight-80)/dimensions.height);
+                item = {type:"image", source:key, isGif, name:original.name, width:dimensions.width*fit, height:dimensions.height*fit, x:Math.max(0,Math.min(100+added*18,page.clientWidth-dimensions.width*fit)), y:Math.max(0,Math.min(160+added*18,page.clientHeight-dimensions.height*fit)), rotation:0};
+                target.push(item);
+                try { saveData(); } catch(e) { target.pop(); throw new Error("Browser storage is full or unavailable."); }
+                added++;
+                if (pages[currentPage] === target) { selectedIndex=target.length-1; renderPage(); selectNote(selectedIndex); }
+            } catch(e) { if (key) removeUnusedGif(key); errors.push(original.name + ": " + e.message); }
+        }
+        button.disabled = false;
+        showExportStatus(errors.length ? errors.join(" • ") : added ? `${added === 1 ? "Image" : added+" images"} added and saved.` : "");
+        exportStatusTimer = setTimeout(()=>showExportStatus(""),7000);
+    });
+}
 function clearBoardSelection() {
     selectedIndex = null;
     get("editPanel").style.display = "none";
@@ -560,6 +652,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const clickEvent = "click";
     setupEditPanelDrag();
     setupWallpaperMenu();
+    setupBoardImageUpload();
 
     // Helper to safely attach events
     const safeBind = (id, event, fn) => {
@@ -580,7 +673,8 @@ document.addEventListener("DOMContentLoaded", () => {
     safeBind("deletePageBtn", clickEvent, () => {
         if (pages.length > 1) {
             clearBoardSelection();
-            pages.splice(currentPage, 1);
+            const [removedItems] = pages.splice(currentPage, 1);
+            for (const item of removedItems) if (item.type === "image") removeUnusedGif(item.source);
             const [removedWallpaper] = boardWallpapers.splice(currentPage, 1);
             persistWallpapers(boardWallpapers);
             removeUnusedGif(removedWallpaper);
@@ -619,7 +713,7 @@ document.addEventListener("DOMContentLoaded", () => {
     safeBind("zoomOutBtn", "click", () => { zoomLevel = Math.max(zoomLevel - 0.1, 0.25); updateZoom(); });
 
     safeBind("noteEditBox", "input", (e) => {
-        if (selectedIndex !== null) {
+        if (selectedIndex !== null && pages[currentPage][selectedIndex].type !== "image") {
             pages[currentPage][selectedIndex].text = e.target.value;
             renderPage();
             saveData();
@@ -627,7 +721,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     safeBind("colorPicker", "input", (e) => {
-        if (selectedIndex !== null) {
+        if (selectedIndex !== null && pages[currentPage][selectedIndex].type !== "image") {
             pages[currentPage][selectedIndex].color = e.target.value;
             renderPage();
             saveData();
@@ -662,12 +756,13 @@ document.addEventListener("DOMContentLoaded", () => {
         try {
             if (value.startsWith("gif:")) snapshot.source = await loadGif(value);
             else if (value.startsWith("data:image/")) snapshot.source = value;
-            await window.exportStickyBoard(snapshot);
-            showExportStatus(isGifWallpaper(value) ? "GIF download created." : "PNG download created.");
+            await Promise.all(snapshot.notes.filter(n => n.type === "image").map(async n => { n.source = await resolveMedia(n.source); }));
+            const format = await window.exportStickyBoard(snapshot);
+            showExportStatus(format === "gif" ? "GIF download created." : "PNG download created.");
         } catch(err) { console.error(err); showExportStatus("Download failed: " + (err.message || "Try a smaller wallpaper.")); }
         finally {
             exportingBoard = false; button.disabled = false;
-            button.textContent = isGifWallpaper(boardWallpapers[currentPage] || "white") ? "Download Board (GIF)" : "Download Board";
+            refreshDownloadLabel();
             exportStatusTimer = setTimeout(()=>showExportStatus(""),6000);
         }
     });

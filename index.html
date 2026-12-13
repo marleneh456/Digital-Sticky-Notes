@@ -28,9 +28,11 @@
         <div id="topBarContent">
             <button id="backBtn">Back to Cover</button>
             <p id="pageNumber"></p>
-            <button id="addPageBtn">Add Board</button>
+            <div class="boardActions"><button id="addPageBtn">Add Board</button>
             <button id="deletePageBtn">Delete Board</button>
             <button id="addNoteBtn">Add Sticky Note</button>
+            <button id="addImageBtn" type="button">Add Image</button></div>
+            <input id="boardImageFile" type="file" accept="image/*" multiple hidden>
             
 
             <br>
@@ -72,14 +74,15 @@
 
     <div id="editPanel">
         <div id="editPanelHandle" title="Drag to move the Edit Note panel">
-            <label for="noteEditBox">Edit Note</label>
+            <label for="noteEditBox" id="editPanelTitle">Edit Note</label>
             <span class="panelGrip" aria-hidden="true">⠿</span>
         </div>
-        <textarea id="noteEditBox" rows="4"></textarea>
+        <div id="noteFields"><textarea id="noteEditBox" rows="4"></textarea>
         <br><br>
         <label for="colorPicker">Note Color</label>
         <input type="color" id="colorPicker">
         <br><br>
+        </div>
         <div id="layerControls">
             <button id="frontBtn">Bring Front</button>
             <button id="backBtnLayer">Send Back</button>

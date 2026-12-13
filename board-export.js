@@ -4,7 +4,7 @@
     const canvasOf = (w,h) => Object.assign(document.createElement('canvas'), {width:w,height:h});
     const pause = () => new Promise(resolve => setTimeout(resolve,0));
     const imageFrom = src => new Promise((resolve,reject) => {
-        const img = new Image(); img.onload = () => resolve(img); img.onerror = () => reject(new Error('Cannot open wallpaper.')); img.src = src;
+        const img = new Image(); img.onload = () => resolve(img); img.onerror = () => reject(new Error('Cannot open image.')); img.src = src;
     });
     function cover(ctx, img, w, h) {
         const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
@@ -27,9 +27,16 @@
             ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
         }
     }
-    function paintNotes(ctx, notes, w,h) {
+    function paintNotes(ctx, notes, w,h, images) {
         ctx.save();ctx.beginPath();ctx.rect(0,0,w,h);ctx.clip();
         for(const n of notes){
+            if (n.type === 'image') {
+                const img = images.get(n.source);
+                if (!img) throw new Error('Board image is missing.');
+                const iw = Number(n.width), ih = Number(n.height);
+                ctx.save(); ctx.translate(Number(n.x)+iw/2,Number(n.y)+ih/2); ctx.rotate((Number(n.rotation)||0)*Math.PI/180);
+                ctx.drawImage(img,-iw/2,-ih/2,iw,ih); ctx.restore(); continue;
+            }
             const s=Number(n.size)||150;
             ctx.save();ctx.translate(Number(n.x)+s/2,Number(n.y)+s/2);ctx.rotate((Number(n.rotation)||0)*Math.PI/180);
             ctx.fillStyle=n.color||'#fff740';ctx.shadowColor='rgba(0,0,0,.2)';ctx.shadowOffsetX=5;ctx.shadowOffsetY=5;ctx.shadowBlur=10;
@@ -121,20 +128,56 @@
             finish(){return new Blob([...parts,arr(0x3b)],{type:'image/gif'});}};
     }
     function download(blob,name){const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=name;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+    const gcd=(a,b)=>b?gcd(b,a%b):a;
+    const gifDelay=f=>f.delay<=1?10:f.delay; // Browser-equivalent timing for very short frames in mixed GIFs.
+    function makeTimeline(gifs) {
+        if (gifs.length===1) return {single:true, loop:gifs[0].loop, count:gifs[0].frames.length};
+        const durations=gifs.map(g=>g.frames.reduce((sum,f)=>sum+gifDelay(f),0));
+        let cycle=1;
+        for(const d of durations){cycle=cycle/gcd(cycle,d)*d;if(cycle>6000)break;}
+        // Avoid huge least-common-multiple animations. Use the longest cycle when necessary.
+        if(cycle>6000)cycle=Math.max(...durations);
+        const states=gifs.map(g=>({i:0,next:gifDelay(g.frames[0])}));
+        const events=[];let time=0;
+        while(time<cycle){
+            const next=Math.min(cycle,...states.map(s=>s.next));
+            const advance=[];
+            states.forEach((s,i)=>{if(s.next===next){advance.push(i);s.i=(s.i+1)%gifs[i].frames.length;s.next+=gifDelay(gifs[i].frames[s.i]);}});
+            events.push({delay:next-time,advance});time=next;
+            if(events.length>2000)throw new Error('This combination produces more than 2,000 GIF frames. Try fewer or shorter GIFs.');
+        }
+        return {single:false,loop:0,count:events.length,events};
+    }
     window.exportStickyBoard=async ({wallpaper,design,notes,width,height,boardNumber,source,progress})=>{
-        const isGif=wallpaper.startsWith('gif:')||wallpaper.startsWith('data:image/gif');
-        if(isGif){
-            progress('Reading GIF animation…');await pause();const response=await fetch(source);if(!response.ok)throw new Error('Cannot read the GIF wallpaper.');const gif=readGif(await response.arrayBuffer());
-            // Bound mobile memory and work while preserving every frame and timing.
-            const scale=Math.min(1,1280/Math.max(width,height),Math.sqrt(80000000/(width*height*gif.frames.length)));
+        const wallpaperGif=wallpaper.startsWith('gif:')||wallpaper.startsWith('data:image/gif');
+        const items=new Map();
+        if(source)items.set(source,wallpaperGif);
+        for(const n of notes)if(n.type==='image')items.set(n.source,n.isGif);
+        const images=new Map(), gifs=[];
+        progress('Reading board images…');await pause();
+        for(const [src,isGif] of items){
+            if(isGif){const response=await fetch(src);if(!response.ok)throw new Error('Cannot read a GIF.');gifs.push({src,gif:readGif(await response.arrayBuffer())});}
+            else images.set(src,await imageFrom(src));
+        }
+        const paint=ctx=>{base(ctx,design,width,height);if(source)cover(ctx,images.get(source),width,height);paintNotes(ctx,notes,width,height,images);};
+        if(gifs.length){
+            const timeline=makeTimeline(gifs.map(g=>g.gif));
+            const scale=Math.min(1,1280/Math.max(width,height),Math.sqrt(80000000/(width*height*timeline.count)));
             const w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale)),c=canvasOf(w,h),ctx=c.getContext('2d',{willReadFrequently:true});
-            ctx.scale(w/width,h/height);const writer=gifWriter(w,h,gif.loop);let i=0;
-            for(const frame of composeGif(gif)){base(ctx,design,width,height);cover(ctx,frame.surface,width,height);paintNotes(ctx,notes,width,height);writer.add(ctx.getImageData(0,0,w,h).data,frame.delay);progress(`Creating GIF: ${++i} / ${gif.frames.length} frames`);await pause();}
-            download(writer.finish(),`board-${boardNumber}.gif`);
+            ctx.scale(w/width,h/height);const writer=gifWriter(w,h,timeline.loop);let i=0;
+            const frame=async delay=>{paint(ctx);writer.add(ctx.getImageData(0,0,w,h).data,delay);progress(`Creating GIF: ${++i} / ${timeline.count} frames`);await pause();};
+            if(timeline.single){const g=gifs[0];for(const f of composeGif(g.gif)){images.set(g.src,f.surface);await frame(f.delay);}}
+            else {
+                const iterators=gifs.map(g=>composeGif(g.gif));
+                const nextFrame=j=>{let n=iterators[j].next();if(n.done){iterators[j]=composeGif(gifs[j].gif);n=iterators[j].next();}images.set(gifs[j].src,n.value.surface);};
+                gifs.forEach((_,j)=>nextFrame(j));
+                for(const event of timeline.events){await frame(event.delay);for(const j of event.advance)nextFrame(j);}
+            }
+            download(writer.finish(),`board-${boardNumber}.gif`);return 'gif';
         }else{
             progress('Creating PNG…');await pause();const scale=Math.min(2,4096/Math.max(width,height),Math.sqrt(16000000/(width*height))),w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale));
-            const c=canvasOf(w,h),ctx=c.getContext('2d');ctx.scale(w/width,h/height);base(ctx,design,width,height);if(source)cover(ctx,await imageFrom(source),width,height);paintNotes(ctx,notes,width,height);
-            const blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));if(!blob)throw new Error('PNG could not be created.');download(blob,`board-${boardNumber}.png`);
+            const c=canvasOf(w,h),ctx=c.getContext('2d');ctx.scale(w/width,h/height);paint(ctx);
+            const blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));if(!blob)throw new Error('PNG could not be created.');download(blob,`board-${boardNumber}.png`);return 'png';
         }
     };
 })();
