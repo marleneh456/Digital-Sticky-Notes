@@ -29,9 +29,12 @@
             <button id="backBtn">Back to Cover</button>
             <p id="pageNumber"></p>
             <div class="boardActions"><button id="addPageBtn">Add Board</button>
-            <button id="deletePageBtn">Delete Board</button>
-            <button id="addNoteBtn">Add Sticky Note</button>
-            <button id="addImageBtn" type="button">Add Image</button></div>
+            <button id="deletePageBtn">Delete Board</button></div>
+            <div class="boardActions contentActions">
+                <button id="addNoteBtn">Add Sticky Note</button>
+                <button id="addImageBtn" type="button">Add Image</button>
+                <button id="addTextBtn" type="button">Add Text Box</button>
+            </div>
             <input id="boardImageFile" type="file" accept="image/*" multiple hidden>
             
 
@@ -79,9 +82,16 @@
         </div>
         <div id="noteFields"><textarea id="noteEditBox" rows="4"></textarea>
         <br><br>
-        <label for="colorPicker">Note Color</label>
+        <label for="colorPicker" id="colorPickerLabel">Note Color</label>
         <input type="color" id="colorPicker">
         <br><br>
+        </div>
+        <div id="textFields" hidden>
+            <label for="textSize">Font Size</label>
+            <input id="textSize" type="number" min="8" max="144" step="1" value="24" inputmode="numeric">
+            <label for="textAlign">Alignment</label>
+            <select id="textAlign"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select>
+            <label class="textBoldLabel"><input id="textBold" type="checkbox"> Bold</label>
         </div>
         <div id="layerControls">
             <button id="frontBtn">Bring Front</button>

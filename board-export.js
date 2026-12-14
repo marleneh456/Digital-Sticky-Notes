@@ -27,6 +27,34 @@
             ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
         }
     }
+    // Shared line layout keeps the live text boxes and every exported frame consistent.
+    const textMeasure = canvasOf(1,1).getContext('2d');
+    function textLayout(n) {
+        const size = Math.max(8, Math.min(144, Number(n.fontSize) || 24));
+        const font = `${n.bold ? 'bold' : 'normal'} ${size}px Arial, sans-serif`;
+        const padding = 6, lineHeight = size * 1.25;
+        const max = Math.max(1, Number(n.width) - 2*padding);
+        textMeasure.font = font;
+        const lines = [];
+        for (const paragraph of String(n.text ?? '').replace(/\r\n?/g,'\n').replace(/\t/g,'    ').split('\n')) {
+            let line = '';
+            for (const token of paragraph.match(/\s+|\S+/gu) || []) {
+                if (line && textMeasure.measureText(line+token).width > max && !/^\s+$/u.test(token)) {
+                    lines.push(line.trimEnd()); line = '';
+                }
+                for (const char of token) {
+                    if (line && textMeasure.measureText(line+char).width > max) {
+                        lines.push(line.trimEnd()); line = '';
+                        if (/^\s$/u.test(char)) continue;
+                    }
+                    line += char;
+                }
+            }
+            lines.push(line);
+        }
+        return {font, lineHeight, padding, lines, align:['left','center','right'].includes(n.align)?n.align:'left'};
+    }
+    window.stickyTextLayout = textLayout;
     function paintNotes(ctx, notes, w,h, images) {
         ctx.save();ctx.beginPath();ctx.rect(0,0,w,h);ctx.clip();
         for(const n of notes){
@@ -36,6 +64,15 @@
                 const iw = Number(n.width), ih = Number(n.height);
                 ctx.save(); ctx.translate(Number(n.x)+iw/2,Number(n.y)+ih/2); ctx.rotate((Number(n.rotation)||0)*Math.PI/180);
                 ctx.drawImage(img,-iw/2,-ih/2,iw,ih); ctx.restore(); continue;
+            }
+            if (n.type === 'text') {
+                const tw = Number(n.width), th = Number(n.height), layout = textLayout(n);
+                ctx.save(); ctx.translate(Number(n.x)+tw/2,Number(n.y)+th/2); ctx.rotate((Number(n.rotation)||0)*Math.PI/180);
+                ctx.beginPath(); ctx.rect(-tw/2+layout.padding,-th/2+layout.padding,Math.max(0,tw-2*layout.padding),Math.max(0,th-2*layout.padding)); ctx.clip();
+                ctx.font=layout.font; ctx.fillStyle=n.color||'#000000'; ctx.textAlign=layout.align; ctx.textBaseline='middle';
+                const x=layout.align==='left'?-tw/2+layout.padding:layout.align==='right'?tw/2-layout.padding:0;
+                layout.lines.forEach((line,i)=>ctx.fillText(line,x,-th/2+layout.padding+(i+.5)*layout.lineHeight));
+                ctx.restore(); continue;
             }
             const s=Number(n.size)||150;
             ctx.save();ctx.translate(Number(n.x)+s/2,Number(n.y)+s/2);ctx.rotate((Number(n.rotation)||0)*Math.PI/180);

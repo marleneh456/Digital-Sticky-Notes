@@ -69,15 +69,17 @@ function renderPage() {
     pages[currentPage].forEach((note, idx) => {
         const div = document.createElement("div");
         const isImage = note.type === "image";
-        div.className = isImage ? "noteItem boardImage" : "noteItem";
+        const isText = note.type === "text";
+        const rectangular = isImage || isText;
+        div.className = isImage ? "noteItem boardImage" : isText ? "noteItem boardText" : "noteItem";
         if (selectedIndex === idx) div.classList.add("selected");
 
         div.style.cssText = `
             left: ${note.x}px;
             top: ${note.y}px;
-            width: ${isImage ? note.width : note.size}px;
-            height: ${isImage ? note.height : note.size}px;
-            background-color: ${isImage ? "transparent" : note.color};
+            width: ${rectangular ? note.width : note.size}px;
+            height: ${rectangular ? note.height : note.size}px;
+            background-color: ${rectangular ? "transparent" : note.color};
             transform: rotate(${note.rotation || 0}deg);
             position: absolute;
             touch-action: none;
@@ -102,6 +104,8 @@ function renderPage() {
             div.querySelector(".noteContent").replaceWith(img);
             resolveMedia(note.source).then(src => { if (img.isConnected) img.src = src; })
                 .catch(() => { if (img.isConnected) { img.alt = "Saved image unavailable. Upload it again."; showExportStatus(img.alt); } });
+        } else if (isText) {
+            renderTextContent(div, note);
         } else div.querySelector(".noteContent").textContent = note.text;
         const selectHandler = (e) => {
             if (e.target.classList.contains("deleteBtn") || e.target.className.includes("Handle")) return;
@@ -115,6 +119,7 @@ function renderPage() {
         
         setupDrag(div, idx);
         if (isImage) setupImageResize(div, idx);
+        else if (isText) setupTextResize(div, idx);
         else setupResize(div, idx);
         setupRotate(div, idx);
         
@@ -149,8 +154,16 @@ function selectNote(idx) {
     if (panel) {
         const item = pages[currentPage][idx];
         const isImage = item.type === "image";
-        get("editPanelTitle").textContent = isImage ? "Edit Image" : "Edit Note";
+        const isText = item.type === "text";
+        get("editPanelTitle").textContent = isImage ? "Edit Image" : isText ? "Edit Text Box" : "Edit Note";
         get("noteFields").hidden = isImage;
+        get("textFields").hidden = !isText;
+        get("colorPickerLabel").textContent = isText ? "Text Color" : "Note Color";
+        if (isText) {
+            get("textSize").value = item.fontSize || 24;
+            get("textAlign").value = item.align || "left";
+            get("textBold").checked = !!item.bold;
+        }
         panel.style.display = "block";
         keepEditPanelOnScreen();
         const editBox = get("noteEditBox");
@@ -242,6 +255,52 @@ function setupImageResize(div, idx) {
         };
         handle.addEventListener("pointermove", move);
         for (const type of ["pointerup","pointercancel","lostpointercapture"]) handle.addEventListener(type, stop);
+    });
+}
+
+// Text boxes resize independently in each direction, in local rotated coordinates.
+function renderTextContent(div, item) {
+    const content = div.querySelector(".noteContent");
+    const layout = window.stickyTextLayout(item);
+    content.style.font = layout.font;
+    content.style.color = item.color || "#000000";
+    content.style.textAlign = layout.align;
+    content.style.lineHeight = layout.lineHeight + "px";
+    content.replaceChildren(...layout.lines.map(line => {
+        const row = document.createElement("div");
+        row.className = "boardTextLine";
+        row.style.height = layout.lineHeight + "px";
+        row.textContent = line;
+        return row;
+    }));
+}
+function setupTextResize(div, idx) {
+    const handle = div.querySelector(".resizeHandle");
+    handle.addEventListener("pointerdown", e => {
+        if (!e.isPrimary || e.button !== 0) return;
+        e.preventDefault(); e.stopPropagation();
+        const item = pages[currentPage][idx];
+        const startX = e.clientX, startY = e.clientY, w = item.width, h = item.height;
+        const angle = (item.rotation || 0) * Math.PI / 180;
+        handle.setPointerCapture(e.pointerId);
+        const move = ev => {
+            if (ev.pointerId !== e.pointerId) return;
+            const dx = (ev.clientX - startX) / zoomLevel, dy = (ev.clientY - startY) / zoomLevel;
+            item.width = Math.max(60, Math.min(4000, w + dx * Math.cos(angle) + dy * Math.sin(angle)));
+            item.height = Math.max(35, Math.min(4000, h - dx * Math.sin(angle) + dy * Math.cos(angle)));
+            div.style.width = item.width + "px";
+            div.style.height = item.height + "px";
+            renderTextContent(div, item);
+        };
+        const stop = ev => {
+            if (ev.pointerId !== e.pointerId) return;
+            handle.removeEventListener("pointermove", move);
+            for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) handle.removeEventListener(type, stop);
+            if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
+            saveData();
+        };
+        handle.addEventListener("pointermove", move);
+        for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) handle.addEventListener(type, stop);
     });
 }
 
@@ -700,6 +759,37 @@ document.addEventListener("DOMContentLoaded", () => {
         renderPage();
         selectNote(pages[currentPage].length - 1);
     });
+
+    safeBind("addTextBtn", clickEvent, () => {
+        const page = get("page");
+        const width = Math.min(300, Math.max(60, page.clientWidth - 32));
+        const height = 110;
+        const top = (topBar.getBoundingClientRect().bottom - page.getBoundingClientRect().top) / zoomLevel + 18;
+        const x = Math.max(0, Math.min(100, page.clientWidth - width));
+        const y = Math.max(0, Math.min(Math.max(100, top), page.clientHeight - height - 10));
+        pages[currentPage].push({type:"text", text:"New Text", x, y, width, height, color:"#000000", fontSize:24, align:"left", bold:false, rotation:0});
+        selectedIndex = pages[currentPage].length - 1;
+        renderPage();
+        selectNote(selectedIndex);
+        // Edit immediately in the existing draggable panel.
+        get("noteEditBox").focus();
+        get("noteEditBox").select();
+    });
+
+    function updateTextStyle(property, value) {
+        const item = pages[currentPage][selectedIndex];
+        if (selectedIndex === null || !item || item.type !== "text") return;
+        item[property] = value;
+        renderPage();
+        saveData();
+    }
+    safeBind("textSize", "change", e => {
+        const size = Math.max(8, Math.min(144, Math.round(Number(e.target.value) || 24)));
+        e.target.value = size;
+        updateTextStyle("fontSize", size);
+    });
+    safeBind("textAlign", "change", e => updateTextStyle("align", e.target.value));
+    safeBind("textBold", "change", e => updateTextStyle("bold", e.target.checked));
 
     safeBind("leftArrow", clickEvent, () => {
         if (currentPage > 0) { clearBoardSelection(); currentPage--; renderPage(); }
