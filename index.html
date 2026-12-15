@@ -6,7 +6,6 @@
     <title>Sticky Note Bulletin Board</title>
     <link rel="icon" href="icon/post-it.png" type="image/png">
     <link rel="stylesheet" href="style.css">
-    <link rel="stylesheet" href="sync.css">
 
 </head>
 <body>
@@ -15,7 +14,6 @@
     <div class="coverContent">
         <h1>My Bulletin Board</h1>
         <button id="openBoardBtn">View Board</button>
-        <button class="syncOpen" type="button" id="syncCoverBtn">Device Sync</button>
     </div>
 </div>
 
@@ -50,7 +48,6 @@
             <br>
             <!-- ✅ NEW DOWNLOAD BUTTON -->
             <button id="downloadBtn">Download Board</button>
-            <button type="button" class="syncOpen" id="syncBoardBtn">Device Sync</button>
         </div>
         
     </div>
@@ -145,35 +142,7 @@
 </div>
 
 <div id="exportStatus" role="status" aria-live="polite" hidden></div>
-<dialog id="syncDialog" aria-labelledby="syncTitle">
-  <div class="syncHead"><strong id="syncTitle">Device Synchronization</strong><button type="button" id="syncClose" aria-label="Close">×</button></div>
-  <p id="syncStatus" role="status" aria-live="polite">Checking for local server…</p>
-  <div id="syncLogin" hidden>
-    <label for="syncCode">Access code from laptop server</label>
-    <input id="syncCode" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Enter access code">
-    <button type="button" id="syncConnect">Connect</button>
-  </div>
-  <div id="syncConnected" hidden>
-    <p id="syncLast">No synchronization yet.</p>
-    <button type="button" id="syncNow">Sync Now</button>
-    <button type="button" id="syncDisconnect">Disconnect</button>
-  </div>
-  <div id="syncConflict" hidden>
-    <strong>Both copies contain changes.</strong><p>Automatic syncing is paused to prevent overwriting your work. Export a backup before choosing a copy.</p>
-    <button type="button" id="syncUseLocal">Keep this device's copy</button>
-    <button type="button" id="syncUseServer">Use server's copy</button>
-    <button type="button" id="syncBackupServer">Download server backup</button>
-  </div>
-  <hr>
-  <strong>Backup and transfer</strong>
-  <p>Transfer existing boards from GitHub Pages or another device, including uploaded images and GIFs.</p>
-  <button type="button" id="syncBackup">Download board backup</button>
-  <button type="button" id="syncImport">Import board backup</button>
-  <input type="file" id="syncImportFile" accept=".json,application/json" hidden>
-  <p class="syncFine">Sync uses your laptop over trusted private Wi-Fi. Keep the server running. Changes made with this page open can sync when the connection returns. The local address is not encrypted; never expose it to the internet.</p>
-</dialog>
 <script src="board-export.js"></script>
 <script src="script.js"></script>
-<script src="sync.js"></script>
 </body>
 </html>
