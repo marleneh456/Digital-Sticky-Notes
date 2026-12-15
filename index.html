@@ -14,6 +14,7 @@
     <div class="coverContent">
         <h1>My Bulletin Board</h1>
         <button id="openBoardBtn">View Board</button>
+        <button class="syncOpen" type="button">Device Sync</button>
     </div>
 </div>
 
@@ -48,6 +49,7 @@
             <br>
             <!-- ✅ NEW DOWNLOAD BUTTON -->
             <button id="downloadBtn">Download Board</button>
+            <div class="boardActions syncActions"><button class="syncOpen" type="button">Device Sync</button><button id="fitSyncBoard" type="button">Fit Board</button></div>
         </div>
         
     </div>
@@ -142,7 +144,31 @@
 </div>
 
 <div id="exportStatus" role="status" aria-live="polite" hidden></div>
+<dialog id="syncDialog" aria-labelledby="syncHeading">
+    <div class="syncHeader"><h2 id="syncHeading">Device Synchronization</h2><button id="syncClose" type="button" aria-label="Close">×</button></div>
+    <p>Use the same private GitHub data repository on each device. Your website stays on GitHub Pages.</p>
+    <div id="syncSetup">
+      <label for="syncRepo">Private repository (username/repository)</label>
+      <input id="syncRepo" type="text" placeholder="username/sticky-notes-data" autocapitalize="none" autocorrect="off" spellcheck="false">
+      <label for="syncToken">Fine-grained GitHub access token</label>
+      <input id="syncToken" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Paste your token on this device">
+      <small>Token stays in memory only; reconnect after reloading. Never put it in website files. Use a separate private repository with Pages disabled and Contents: Read and write.</small>
+      <button id="syncConnect" type="button">Connect</button>
+    </div>
+    <div id="syncConnected" hidden>
+      <p id="syncAccount"></p>
+      <label class="syncCheck"><input id="syncAuto" type="checkbox" checked> Automatic sync while this page is open</label>
+      <div class="syncButtons"><button id="syncNow" type="button">Sync Now</button><button id="syncDisconnect" type="button">Disconnect</button></div>
+    </div>
+    <div id="syncConflict" hidden><strong>Choose which version to keep</strong><p>Both copies may have changed. Nothing has been overwritten. Download a backup first if needed.</p><div class="syncButtons"><button id="syncUseLocal" type="button">Keep this device</button><button id="syncUseRemote" type="button">Use GitHub copy</button></div></div>
+    <p id="syncStatus" role="status" aria-live="polite">Not connected. Your boards are saved on this device.</p>
+    <p id="syncLast"></p>
+    <div class="syncButtons"><button id="syncBackup" type="button">Download Local Backup</button><button id="syncRestore" type="button">Restore Backup</button></div>
+    <input id="syncRestoreFile" type="file" accept="application/json,.json" hidden>
+    <details><summary>One-time setup instructions</summary><ol><li>Create a new <a href="https://github.com/new" target="_blank" rel="noopener noreferrer">private repository</a> named sticky-notes-data. Initialize it with a README; do not enable Pages.</li><li>Create a <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">fine-grained token</a>. Select only that private repository, set Contents to Read and write, and choose an expiration.</li><li>Enter the repository and token here on your first device. Connect and sync. On your other device, open this same website and connect to that same repository using a token with the same permissions.</li></ol><p>Internet is required for sync, not local editing. GitHub keeps commit history; do not make the data repository public. This is personal-use sync, not a multi-user collaborative editor.</p></details>
+</dialog>
 <script src="board-export.js"></script>
 <script src="script.js"></script>
+<script src="device-sync.js"></script>
 </body>
 </html>

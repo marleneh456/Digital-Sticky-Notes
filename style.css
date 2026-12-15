@@ -538,3 +538,32 @@ html, body{
 #noteBackgroundFields { display:grid; gap:6px; }
 #noteBackgroundFields[hidden] { display:none; }
 #textColorStatus { font-size:11px; font-weight:normal; color:#555; }
+
+/* Device sync: same warm brown toolbar, touch-friendly dialog. */
+.syncActions { margin-top: 5px; }
+.topBar .syncActions button { width: auto; min-width: 105px; min-height: 28px; padding: 5px 12px; height: auto; }
+.coverContent .syncOpen { display: block; margin: 12px auto 0; background: #4b2c20; color: white; border: 0; padding: 10px 20px; cursor: pointer; font-weight: bold; border-radius: 3px; }
+#syncDialog { position: fixed; width: min(440px, calc(100vw - 24px)); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow: auto; padding: 18px; border: 1px solid #dfd7ce; border-radius: 12px; color: #26211e; background: white; font: 14px/1.45 Arial,sans-serif; box-shadow: 0 10px 40px #0004; }
+#syncDialog::backdrop { background: #241a1470; }
+#syncDialog [hidden] { display: none !important; }
+.syncHeader { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.syncHeader h2 { margin: 0; font-size: 20px; }
+#syncDialog label:not(.syncCheck) { display: block; font-weight: bold; margin-top: 12px; }
+#syncDialog input:not([type=checkbox]) { display: block; width: 100%; min-height: 42px; font: 16px Arial,sans-serif; border: 1px solid #b9b0aa; border-radius: 5px; padding: 8px; margin: 5px 0; }
+#syncDialog button { border: 0; background: #70564b; color: white; padding: 10px 12px; min-height: 44px; font: bold 14px Arial,sans-serif; border-radius: 4px; cursor: pointer; touch-action: manipulation; }
+#syncDialog button:disabled { opacity: .5; cursor: wait; }
+#syncDialog #syncClose { background: #eee7e2; color: #4b2c20; min-width: 44px; font-size: 22px; }
+#syncConnect, #syncBackup { width: 100%; margin-top: 10px; }
+.syncButtons { display: flex; gap: 8px; margin: 10px 0; flex-wrap: wrap; }
+.syncButtons button { flex: 1; }
+.syncCheck { display: flex; align-items: center; gap: 8px; }
+.syncCheck input { width: 20px; height: 20px; }
+#syncStatus { padding: 10px; border-radius: 5px; background: #f4f0eb; overflow-wrap: anywhere; }
+#syncStatus[data-state=error] { background: #fff0e8; color: #852f15; }
+#syncConflict { border: 1px solid #d7a46e; border-radius: 5px; padding: 10px; }
+#syncLast { color: #625951; font-size: 12px; }
+#syncDialog details { margin-top: 14px; }
+#syncDialog summary { cursor: pointer; font-weight: bold; }
+#syncDialog li { margin: 8px 0; }
+#syncDialog a { color: #315fa2; }
+#syncDialog .syncButtons #syncBackup { width: auto; margin-top: 0; }
