@@ -471,3 +471,22 @@ html, body{
     #textSize, #textAlign { min-height:36px; font-size:16px; }
     .textBoldLabel { min-height:32px; }
 }
+
+/* Shared typography controls; note fill and text color remain independent. */
+.noteItem:not(.boardImage):not(.boardText) .noteContent {
+    position: absolute; inset: 15px; overflow: hidden;
+    pointer-events: none; user-select: none;
+}
+#editPanel { width: 220px; font-size: 14px; max-height: calc(100% - 16px); max-height: calc(100dvh - 16px); }
+#editPanelHandle { position: sticky; top: -20px; background: white; z-index: 1; }
+#noteFields, #fontFields, #noteTextColorFields, #textFields { display: grid; gap: 6px; margin: 10px 0 12px; }
+#noteFields[hidden], #fontFields[hidden], #noteTextColorFields[hidden], #textFields[hidden] { display: none; }
+#noteTextColorFields { margin: 0; }
+#noteEditBox { font-size: 14px; margin: 0; }
+#colorPicker, #noteTextColor { width: 100%; min-height: 30px; margin: 0; cursor: pointer; }
+#fontFamily, #textSize, #textAlign { width: 100%; min-height: 30px; font: inherit; font-weight: normal; background: white; color: #222; border: 1px solid #aaa; }
+#layerControls button { font-size: 13px; }
+@media (pointer: coarse), (any-pointer: coarse) {
+    #fontFamily, #textSize, #textAlign, #noteTextColor, #colorPicker { min-height: 36px; font-size: 16px; }
+    #noteEditBox { font-size: 16px; }
+}

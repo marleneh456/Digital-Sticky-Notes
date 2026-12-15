@@ -104,9 +104,9 @@ function renderPage() {
             div.querySelector(".noteContent").replaceWith(img);
             resolveMedia(note.source).then(src => { if (img.isConnected) img.src = src; })
                 .catch(() => { if (img.isConnected) { img.alt = "Saved image unavailable. Upload it again."; showExportStatus(img.alt); } });
-        } else if (isText) {
+        } else {
             renderTextContent(div, note);
-        } else div.querySelector(".noteContent").textContent = note.text;
+        }
         const selectHandler = (e) => {
             if (e.target.classList.contains("deleteBtn") || e.target.className.includes("Handle")) return;
             e.stopPropagation();
@@ -158,9 +158,15 @@ function selectNote(idx) {
         get("editPanelTitle").textContent = isImage ? "Edit Image" : isText ? "Edit Text Box" : "Edit Note";
         get("noteFields").hidden = isImage;
         get("textFields").hidden = !isText;
+        get("fontFields").hidden = isImage;
+        get("noteTextColorFields").hidden = isImage || isText;
         get("colorPickerLabel").textContent = isText ? "Text Color" : "Note Color";
+        if (!isImage) {
+            get("textSize").value = item.fontSize || (isText ? 24 : 16);
+            get("fontFamily").value = Object.hasOwn(window.stickyFonts, item.fontFamily) ? item.fontFamily : "Arial";
+            get("noteTextColor").value = item.textColor || "#000000";
+        }
         if (isText) {
-            get("textSize").value = item.fontSize || 24;
             get("textAlign").value = item.align || "left";
             get("textBold").checked = !!item.bold;
         }
@@ -263,7 +269,8 @@ function renderTextContent(div, item) {
     const content = div.querySelector(".noteContent");
     const layout = window.stickyTextLayout(item);
     content.style.font = layout.font;
-    content.style.color = item.color || "#000000";
+    content.style.color = layout.color;
+    content.style.paddingTop = layout.top + "px";
     content.style.textAlign = layout.align;
     content.style.lineHeight = layout.lineHeight + "px";
     content.replaceChildren(...layout.lines.map(line => {
@@ -315,6 +322,7 @@ function setupResize(div, idx) {
             const ns = Math.max(60, (mp.x - rect.left) / zoomLevel);
             div.style.width = div.style.height = ns + "px";
             pages[currentPage][idx].size = ns;
+            renderTextContent(div, pages[currentPage][idx]);
         };
         const stop = () => {
             window.removeEventListener("mousemove", move);
@@ -755,7 +763,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     safeBind("addNoteBtn", clickEvent, () => {
         // Notes spawn at y:100, which should be safely below a 70px top bar
-        pages[currentPage].push({ text: "New Note", x: 100, y: 100, size: 150, color: "#fff740", rotation: 0 });
+        pages[currentPage].push({ text: "New Note", x: 100, y: 100, size: 150, color: "#fff740", textColor: "#000000", fontFamily: "Arial", fontSize: 16, rotation: 0 });
         renderPage();
         selectNote(pages[currentPage].length - 1);
     });
@@ -776,18 +784,35 @@ document.addEventListener("DOMContentLoaded", () => {
         get("noteEditBox").select();
     });
 
+    for (const [name, family] of Object.entries(window.stickyFonts)) {
+        const option = new Option(name, name);
+        option.style.fontFamily = family;
+        get("fontFamily").add(option);
+    }
     function updateTextStyle(property, value) {
         const item = pages[currentPage][selectedIndex];
-        if (selectedIndex === null || !item || item.type !== "text") return;
+        if (selectedIndex === null || !item || item.type === "image") return;
+        if ((property === "bold" || property === "align") && item.type !== "text") return;
+        if (property === "textColor" && item.type === "text") return;
         item[property] = value;
-        renderPage();
+        const div = get("page").children[selectedIndex];
+        if (div) renderTextContent(div, item);
         saveData();
     }
-    safeBind("textSize", "change", e => {
-        const size = Math.max(8, Math.min(144, Math.round(Number(e.target.value) || 24)));
-        e.target.value = size;
-        updateTextStyle("fontSize", size);
+    safeBind("noteTextColor", "input", e => updateTextStyle("textColor", e.target.value));
+    safeBind("fontFamily", "change", e => {
+        if (Object.hasOwn(window.stickyFonts, e.target.value)) updateTextStyle("fontFamily", e.target.value);
     });
+    function setTextSize(e, commit) {
+        const item = pages[currentPage][selectedIndex];
+        if (!item || item.type === "image") return;
+        if (!commit && (!e.target.value || !e.target.validity.valid)) return;
+        const size = Math.max(8, Math.min(144, Math.round(Number(e.target.value) || (item.type === "text" ? 24 : 16))));
+        if (commit) e.target.value = size;
+        updateTextStyle("fontSize", size);
+    }
+    safeBind("textSize", "input", e => setTextSize(e, false));
+    safeBind("textSize", "change", e => setTextSize(e, true));
     safeBind("textAlign", "change", e => updateTextStyle("align", e.target.value));
     safeBind("textBold", "change", e => updateTextStyle("bold", e.target.checked));
 

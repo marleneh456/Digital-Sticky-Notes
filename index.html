@@ -80,15 +80,22 @@
             <label for="noteEditBox" id="editPanelTitle">Edit Note</label>
             <span class="panelGrip" aria-hidden="true">⠿</span>
         </div>
-        <div id="noteFields"><textarea id="noteEditBox" rows="4"></textarea>
-        <br><br>
-        <label for="colorPicker" id="colorPickerLabel">Note Color</label>
-        <input type="color" id="colorPicker">
-        <br><br>
+        <div id="noteFields">
+            <textarea id="noteEditBox" rows="4" aria-label="Note or text box content"></textarea>
+            <label for="colorPicker" id="colorPickerLabel">Note Color</label>
+            <input type="color" id="colorPicker">
+        </div>
+        <div id="fontFields" hidden>
+            <div id="noteTextColorFields" hidden>
+                <label for="noteTextColor">Text Color</label>
+                <input type="color" id="noteTextColor" value="#000000">
+            </div>
+            <label for="fontFamily">Font Family</label>
+            <select id="fontFamily"></select>
+            <label for="textSize">Text Size (px)</label>
+            <input id="textSize" type="number" min="8" max="144" step="1" value="16" inputmode="numeric">
         </div>
         <div id="textFields" hidden>
-            <label for="textSize">Font Size</label>
-            <input id="textSize" type="number" min="8" max="144" step="1" value="24" inputmode="numeric">
             <label for="textAlign">Alignment</label>
             <select id="textAlign"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select>
             <label class="textBoldLabel"><input id="textBold" type="checkbox"> Bold</label>

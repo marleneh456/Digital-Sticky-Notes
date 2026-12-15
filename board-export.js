@@ -27,13 +27,35 @@
             ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
         }
     }
-    // Shared line layout keeps the live text boxes and every exported frame consistent.
+    // Use the same local fonts and line layout for the board, PNG and every GIF frame.
+    const fonts = Object.freeze({
+        'Arial': 'Arial, sans-serif',
+        'Calibri': 'Calibri, Carlito, Arial, sans-serif',
+        'Aptos': 'Aptos, Calibri, Arial, sans-serif',
+        'Verdana': 'Verdana, sans-serif',
+        'Tahoma': 'Tahoma, sans-serif',
+        'Trebuchet MS': '"Trebuchet MS", sans-serif',
+        'Segoe UI': '"Segoe UI", Arial, sans-serif',
+        'Georgia': 'Georgia, serif',
+        'Times New Roman': '"Times New Roman", serif',
+        'Cambria': 'Cambria, Georgia, serif',
+        'Courier New': '"Courier New", monospace',
+        'Consolas': 'Consolas, monospace',
+        'Comic Sans MS': '"Comic Sans MS", cursive',
+        'Impact': 'Impact, sans-serif',
+        'Serif': 'serif', 'Sans Serif': 'sans-serif', 'Monospace': 'monospace'
+    });
+    window.stickyFonts = fonts;
     const textMeasure = canvasOf(1,1).getContext('2d');
     function textLayout(n) {
-        const size = Math.max(8, Math.min(144, Number(n.fontSize) || 24));
-        const font = `${n.bold ? 'bold' : 'normal'} ${size}px Arial, sans-serif`;
-        const padding = 6, lineHeight = size * 1.25;
-        const max = Math.max(1, Number(n.width) - 2*padding);
+        const isText = n.type === 'text';
+        const size = Math.max(8, Math.min(144, Number(n.fontSize) || (isText ? 24 : 16)));
+        const family = Object.hasOwn(fonts, n.fontFamily) ? fonts[n.fontFamily] : fonts.Arial;
+        const font = `${(isText ? n.bold : true) ? 'bold' : 'normal'} ${size}px ${family}`;
+        const padding = isText ? 6 : 15, lineHeight = size * (isText ? 1.25 : 1.125);
+        const width = Number(isText ? n.width : n.size) || 150;
+        const height = Number(isText ? n.height : n.size) || 150;
+        const max = Math.max(1, width - 2*padding);
         textMeasure.font = font;
         const lines = [];
         for (const paragraph of String(n.text ?? '').replace(/\r\n?/g,'\n').replace(/\t/g,'    ').split('\n')) {
@@ -52,7 +74,10 @@
             }
             lines.push(line);
         }
-        return {font, lineHeight, padding, lines, align:['left','center','right'].includes(n.align)?n.align:'left'};
+        const align = isText ? (['left','center','right'].includes(n.align) ? n.align : 'left') : 'center';
+        const top = isText ? 0 : Math.max(0, (height - 2*padding - lines.length*lineHeight)/2);
+        const color = (isText ? n.color : n.textColor) || '#000000';
+        return {font, lineHeight, padding, lines, align, top, color};
     }
     window.stickyTextLayout = textLayout;
     function paintNotes(ctx, notes, w,h, images) {
@@ -69,7 +94,7 @@
                 const tw = Number(n.width), th = Number(n.height), layout = textLayout(n);
                 ctx.save(); ctx.translate(Number(n.x)+tw/2,Number(n.y)+th/2); ctx.rotate((Number(n.rotation)||0)*Math.PI/180);
                 ctx.beginPath(); ctx.rect(-tw/2+layout.padding,-th/2+layout.padding,Math.max(0,tw-2*layout.padding),Math.max(0,th-2*layout.padding)); ctx.clip();
-                ctx.font=layout.font; ctx.fillStyle=n.color||'#000000'; ctx.textAlign=layout.align; ctx.textBaseline='middle';
+                ctx.font=layout.font; ctx.fillStyle=layout.color; ctx.textAlign=layout.align; ctx.textBaseline='middle';
                 const x=layout.align==='left'?-tw/2+layout.padding:layout.align==='right'?tw/2-layout.padding:0;
                 layout.lines.forEach((line,i)=>ctx.fillText(line,x,-th/2+layout.padding+(i+.5)*layout.lineHeight));
                 ctx.restore(); continue;
@@ -78,10 +103,10 @@
             ctx.save();ctx.translate(Number(n.x)+s/2,Number(n.y)+s/2);ctx.rotate((Number(n.rotation)||0)*Math.PI/180);
             ctx.fillStyle=n.color||'#fff740';ctx.shadowColor='rgba(0,0,0,.2)';ctx.shadowOffsetX=5;ctx.shadowOffsetY=5;ctx.shadowBlur=10;
             ctx.fillRect(-s/2,-s/2,s,s);ctx.shadowColor='transparent';
-            ctx.font='bold 16px Arial, sans-serif';ctx.fillStyle='#000';ctx.textAlign='center';ctx.textBaseline='middle';
-            const words=String(n.text??'').trim().split(/\s+/), max=Math.max(1,s-30), lines=[];
-            let line='';for(const word of words){const next=line?line+' '+word:word;if(line&&ctx.measureText(next).width>max){lines.push(line);line=word;}else line=next;}if(line)lines.push(line);
-            lines.forEach((str,i)=>ctx.fillText(str,0,(i-(lines.length-1)/2)*18));ctx.restore();
+            const layout = textLayout(n);
+            ctx.beginPath();ctx.rect(-s/2+layout.padding,-s/2+layout.padding,Math.max(0,s-2*layout.padding),Math.max(0,s-2*layout.padding));ctx.clip();
+            ctx.font=layout.font;ctx.fillStyle=layout.color;ctx.textAlign='center';ctx.textBaseline='middle';
+            layout.lines.forEach((str,i)=>ctx.fillText(str,0,-s/2+layout.padding+layout.top+(i+.5)*layout.lineHeight));ctx.restore();
         }
         ctx.restore();
     }
