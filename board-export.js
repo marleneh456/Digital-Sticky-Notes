@@ -47,37 +47,169 @@
     });
     window.stickyFonts = fonts;
     const textMeasure = canvasOf(1,1).getContext('2d');
+    // Character ranges for text styles; paragraph ranges for lists (including the end sentinel).
+    const validHighlight = value => typeof value==='string' && /^#[0-9a-f]{6}$/i.test(value);
+    const formatBase = (n,key) => key==='highlight' ? (validHighlight(n.highlight)?n.highlight.toLowerCase():'') : key==='listStyle' ? (['bullet','number'].includes(n.listStyle)?n.listStyle:'none') : key==='bold' ? (n.bold ?? n.type!=='text') : !!n[key];
+    function expandedFormat(n,key) {
+        const len=String(n.text??'').length+(key==='listStyle'?1:0);
+        const values=Array(len).fill(formatBase(n,key));
+        for(const r of n.formatRuns?.[key]||[]) {
+            if(!Number.isInteger(r.start)||!Number.isInteger(r.end)||r.start<0||r.end<=r.start)continue;
+            if(key==='highlight'?(r.value!==''&&!validHighlight(r.value)):key==='listStyle'?!['none','bullet','number'].includes(r.value):typeof r.value!=='boolean')continue;
+            values.fill(key==='highlight'?r.value.toLowerCase():r.value,Math.min(len,r.start),Math.min(len,r.end));
+        }
+        return values;
+    }
+    window.stickyFormatBase=formatBase;
+    window.stickyExpandedFormat=expandedFormat;
+    // Mixed-size text uses one measured layout for the live board and both export formats.
+    function mixedTextLayout(n) {
+        const isText=n.type==='text', size=Math.max(8,Math.min(144,Number(n.fontSize)||(isText?24:16)));
+        const family=Object.hasOwn(fonts,n.fontFamily)?fonts[n.fontFamily]:fonts.Arial;
+        const fontFor=(z,b=formatBase(n,'bold'),i=formatBase(n,'italic'))=>`${i?'italic':'normal'} ${b?'bold':'normal'} ${z}px ${family}`;
+        const padding=isText?6:15, width=Number(isText?n.width:n.size)||150, height=Number(isText?n.height:n.size)||150;
+        const fullWidth=Math.max(1,width-2*padding);
+        const text=String(n.text??''), sizes=Array(text.length).fill(size);
+        for(const r of n.sizeRuns||[]) {
+            if(!Number.isInteger(r.start)||!Number.isInteger(r.end)||!Number.isFinite(r.size))continue;
+            sizes.fill(Math.max(8,Math.min(144,r.size)),Math.max(0,r.start),Math.min(sizes.length,r.end));
+        }
+        const bold=expandedFormat(n,'bold'), italic=expandedFormat(n,'italic'), strike=expandedFormat(n,'strike'), lists=expandedFormat(n,'listStyle'), highlights=expandedFormat(n,'highlight');
+        const list=lists.some(v=>v!=='none');
+        const makeSeg=(text,z,b=formatBase(n,'bold'),i=formatBase(n,'italic'),st=formatBase(n,'strike'),highlight='')=>{
+            const font=fontFor(z,b,i);textMeasure.font=font;
+            const m=textMeasure.measureText(text);
+            return {text,size:z,font,strike:st,highlight,width:m.width,ascent:m.fontBoundingBoxAscent??z*.8,descent:m.fontBoundingBoxDescent??z*.2};
+        };
+        const base=makeSeg('',size);
+        const count=text.split('\n').filter(p=>p.trim()).length;
+        const rows=[];
+        const align=isText&&['left','center','right'].includes(n.align)?n.align:isText?'left':'center';
+        function segments(chars) {
+            const groups=[];
+            for(const c of chars) {
+                const prev=groups[groups.length-1];
+                if(prev&&prev.size===c.size&&prev.bold===c.bold&&prev.italic===c.italic&&prev.strike===c.strike&&prev.highlight===c.highlight)prev.text+=c.text;else groups.push({...c});
+            }
+            return groups.map(g=>makeSeg(g.text,g.size,g.bold,g.italic,g.strike,g.highlight));
+        }
+        const measure=chars=>segments(chars).reduce((a,b)=>a+b.width,0);
+        let offset=0,index=0,previousList='none';
+        for(const paragraph of text.split('\n')) {
+            let line=[],first=true;
+            const style=lists[offset+paragraph.length]||'none';
+            if(style!==previousList)index=0;
+            previousList=style;
+            const paragraphList=style!=='none';
+            const indent=paragraphList?Math.min(fullWidth*.6,Math.ceil(makeSeg(style==='number'?`${Math.max(1,count)}. `:'• ',size).width+size*.25)):0;
+            const max=Math.max(1,fullWidth-indent);
+            const markerText=paragraphList&&paragraph.trim()?(style==='number'?`${++index}.`:'•'):'';
+            const push=()=>{
+                while(line.length&&/^\s$/u.test(line[line.length-1].text))line.pop();
+                const segs=segments(line), marker=first&&markerText?makeSeg(markerText,size):null;
+                const all=[...segs,...(marker?[marker]:[])];if(!all.length)all.push(base);
+                const asc=Math.max(...all.map(v=>v.ascent)),desc=Math.max(...all.map(v=>v.descent));
+                const rowHeight=Math.max(asc+desc,Math.max(...all.map(v=>v.size))*(isText?1.25:1.125));
+                const total=segs.reduce((a,b)=>a+b.width,0);
+                const x=paragraphList?indent:align==='left'?0:align==='right'?fullWidth-total:(fullWidth-total)/2;
+                rows.push({segments:segs,marker,height:rowHeight,baseline:asc+(rowHeight-asc-desc)/2,x,text:segs.map(v=>v.text).join('')});
+                first=false;line=[];
+            };
+            for(const token of paragraph.match(/\s+|\S+/gu)||[]) {
+                const chars=[];
+                for(const ch of token) {
+                    const z=sizes[offset]||size, fmt={size:z,bold:bold[offset],italic:italic[offset],strike:strike[offset],highlight:highlights[offset]};offset+=ch.length;
+                    if(ch==='\t')for(let j=0;j<4;j++)chars.push({text:' ',...fmt});
+                    else chars.push({text:ch,...fmt});
+                }
+                if(line.length&&!/^\s+$/u.test(token)&&measure(line.concat(chars))>max)push();
+                for(const c of chars) {
+                    if(line.length&&measure(line.concat(c))>max){push();if(/^\s$/u.test(c.text))continue;}
+                    line.push(c);
+                }
+            }
+            push();offset++;
+        }
+        const totalHeight=rows.reduce((a,b)=>a+b.height,0);
+        const top=isText||list?0:Math.max(0,(height-2*padding-totalHeight)/2);
+        return {mixed:true,font:fontFor(size),size,padding,rows,top,color:(isText?n.color:n.textColor)||'#000000',align,list,strike:!!n.strike};
+    }
     function textLayout(n) {
+        if(formatBase(n,'highlight') || n.sizeRuns?.length || Object.values(n.formatRuns||{}).some(r=>r.length)) return mixedTextLayout(n);
         const isText = n.type === 'text';
         const size = Math.max(8, Math.min(144, Number(n.fontSize) || (isText ? 24 : 16)));
         const family = Object.hasOwn(fonts, n.fontFamily) ? fonts[n.fontFamily] : fonts.Arial;
-        const font = `${(isText ? n.bold : true) ? 'bold' : 'normal'} ${size}px ${family}`;
+        const bold = n.bold ?? !isText;
+        const font = `${n.italic ? 'italic' : 'normal'} ${bold ? 'bold' : 'normal'} ${size}px ${family}`;
         const padding = isText ? 6 : 15, lineHeight = size * (isText ? 1.25 : 1.125);
         const width = Number(isText ? n.width : n.size) || 150;
         const height = Number(isText ? n.height : n.size) || 150;
-        const max = Math.max(1, width - 2*padding);
+        const paragraphs = String(n.text ?? '').replace(/\r\n?/g,'\n').replace(/\t/g,'    ').split('\n');
+        const list = ['bullet','number'].includes(n.listStyle);
         textMeasure.font = font;
-        const lines = [];
-        for (const paragraph of String(n.text ?? '').replace(/\r\n?/g,'\n').replace(/\t/g,'    ').split('\n')) {
-            let line = '';
+        const count = paragraphs.filter(p => p.trim()).length;
+        const fullWidth = Math.max(1, width - 2*padding);
+        const indent = list ? Math.min(fullWidth * .6, Math.ceil(textMeasure.measureText(n.listStyle === 'number' ? `${Math.max(1,count)}. ` : '• ').width + size*.25)) : 0;
+        const max = Math.max(1, fullWidth - indent);
+        const rows = [];
+        let index = 0;
+        for (const paragraph of paragraphs) {
+            const marker = list && paragraph.trim() ? (n.listStyle === 'number' ? `${++index}.` : '•') : '';
+            let first = true, line = '';
+            const push = text => { rows.push({text, marker:first ? marker : ''}); first = false; };
             for (const token of paragraph.match(/\s+|\S+/gu) || []) {
                 if (line && textMeasure.measureText(line+token).width > max && !/^\s+$/u.test(token)) {
-                    lines.push(line.trimEnd()); line = '';
+                    push(line.trimEnd()); line = '';
                 }
                 for (const char of token) {
                     if (line && textMeasure.measureText(line+char).width > max) {
-                        lines.push(line.trimEnd()); line = '';
+                        push(line.trimEnd()); line = '';
                         if (/^\s$/u.test(char)) continue;
                     }
                     line += char;
                 }
             }
-            lines.push(line);
+            push(line);
         }
-        const align = isText ? (['left','center','right'].includes(n.align) ? n.align : 'left') : 'center';
-        const top = isText ? 0 : Math.max(0, (height - 2*padding - lines.length*lineHeight)/2);
+        const align = list ? 'left' : isText ? (['left','center','right'].includes(n.align) ? n.align : 'left') : 'center';
+        const top = isText || list ? 0 : Math.max(0, (height - 2*padding - rows.length*lineHeight)/2);
         const color = (isText ? n.color : n.textColor) || '#000000';
-        return {font, lineHeight, padding, lines, align, top, color};
+        return {font, size, lineHeight, padding, rows, lines:rows.map(r=>r.text), align, top, color, list, indent, strike:!!n.strike};
+    }
+    function paintTextRows(ctx, layout, w, h) {
+        if(layout.mixed) {
+            ctx.fillStyle=layout.color;ctx.textAlign='left';ctx.textBaseline='alphabetic';
+            const left=-w/2+layout.padding;let y=-h/2+layout.padding+layout.top;
+            for(const row of layout.rows) {
+                const baseline=y+row.baseline;
+                const paint=(seg,x,marker=false)=>{
+                    if(seg.highlight&&!marker&&seg.width>0){
+                        ctx.fillStyle=seg.highlight;
+                        ctx.fillRect(left+x,baseline-seg.ascent,seg.width,seg.ascent+seg.descent);
+                    }
+                    ctx.fillStyle=layout.color;ctx.font=seg.font;ctx.fillText(seg.text,left+x,baseline);
+                    if(seg.strike&&!marker&&seg.text)ctx.fillRect(left+x,baseline-seg.size*.29,seg.width,Math.max(1,seg.size/16));
+                };
+                if(row.marker)paint(row.marker,0,true);
+                let x=row.x;for(const seg of row.segments){paint(seg,x);x+=seg.width;}
+                y+=row.height;
+            }
+            return;
+        }
+        ctx.font=layout.font; ctx.fillStyle=layout.color; ctx.textAlign=layout.align; ctx.textBaseline='middle';
+        const left = -w/2+layout.padding;
+        const x = layout.align==='left' ? left+layout.indent : layout.align==='right' ? w/2-layout.padding : 0;
+        layout.rows.forEach((row,i)=>{
+            const y=-h/2+layout.padding+layout.top+(i+.5)*layout.lineHeight;
+            if (layout.list && row.marker) ctx.fillText(row.marker,left,y);
+            ctx.fillText(row.text,x,y);
+            if (layout.strike && row.text) {
+                const width=ctx.measureText(row.text).width;
+                const start=layout.align==='center'?x-width/2:layout.align==='right'?x-width:x;
+                const thickness=Math.max(1,layout.size/16);
+                ctx.fillRect(start,y-thickness/2,width,thickness);
+            }
+        });
     }
     window.stickyTextLayout = textLayout;
     function paintNotes(ctx, notes, w,h, images) {
@@ -94,9 +226,7 @@
                 const tw = Number(n.width), th = Number(n.height), layout = textLayout(n);
                 ctx.save(); ctx.translate(Number(n.x)+tw/2,Number(n.y)+th/2); ctx.rotate((Number(n.rotation)||0)*Math.PI/180);
                 ctx.beginPath(); ctx.rect(-tw/2+layout.padding,-th/2+layout.padding,Math.max(0,tw-2*layout.padding),Math.max(0,th-2*layout.padding)); ctx.clip();
-                ctx.font=layout.font; ctx.fillStyle=layout.color; ctx.textAlign=layout.align; ctx.textBaseline='middle';
-                const x=layout.align==='left'?-tw/2+layout.padding:layout.align==='right'?tw/2-layout.padding:0;
-                layout.lines.forEach((line,i)=>ctx.fillText(line,x,-th/2+layout.padding+(i+.5)*layout.lineHeight));
+                paintTextRows(ctx,layout,tw,th);
                 ctx.restore(); continue;
             }
             const s=Number(n.size)||150;
@@ -105,8 +235,7 @@
             ctx.fillRect(-s/2,-s/2,s,s);ctx.shadowColor='transparent';
             const layout = textLayout(n);
             ctx.beginPath();ctx.rect(-s/2+layout.padding,-s/2+layout.padding,Math.max(0,s-2*layout.padding),Math.max(0,s-2*layout.padding));ctx.clip();
-            ctx.font=layout.font;ctx.fillStyle=layout.color;ctx.textAlign='center';ctx.textBaseline='middle';
-            layout.lines.forEach((str,i)=>ctx.fillText(str,0,-s/2+layout.padding+layout.top+(i+.5)*layout.lineHeight));ctx.restore();
+            paintTextRows(ctx,layout,s,s);ctx.restore();
         }
         ctx.restore();
     }

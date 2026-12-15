@@ -490,3 +490,46 @@ html, body{
     #fontFamily, #textSize, #textAlign, #noteTextColor, #colorPicker { min-height: 36px; font-size: 16px; }
     #noteEditBox { font-size: 16px; }
 }
+
+/* Resizable floating editor: header and grip remain visible while controls scroll. */
+#editPanel { width: 260px; padding: 14px; flex-direction: column; overflow: hidden; gap: 0; max-width: calc(100vw - 16px); }
+#editPanelHandle { position: relative; top: auto; flex: 0 0 auto; }
+#editPanelBody { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 2px; touch-action: pan-y; }
+.editPanelFooter { display: flex; justify-content: flex-end; flex: 0 0 auto; margin: 2px -8px -8px 0; }
+#editPanelResize { display: grid; place-items: center; width: 30px; height: 30px; border: 0; background: transparent; color: #777; cursor: nwse-resize; touch-action: none; user-select: none; }
+#editPanelResize:hover { background: #edf4ff; border-radius: 5px; }
+#editPanel.is-resizing { cursor: nwse-resize; user-select: none; }
+.formatButtons { display: flex; gap: 6px; }
+.formatButtons button { flex: 1 1 0; min-width: 0; min-height: 34px; font: 17px Arial,sans-serif; color: #222; border: 1px solid #aaa; border-radius: 4px; background: #f3f3f3; cursor: pointer; touch-action: manipulation; }
+.formatButtons button[aria-pressed="true"] { background: #e4efff; border-color: #5087dc; color: #244b90; box-shadow: inset 0 0 0 1px #5087dc; }
+.formatButtons button:focus-visible, #editPanelResize:focus-visible { outline: 2px solid #2864c1; outline-offset: 1px; }
+#listHint { font-weight: normal; font-size: 11px; line-height: 1.35; color: #555; }
+#listHint[hidden] { display: none; }
+.boardListMarker { flex-shrink: 0; overflow: hidden; }
+@media (pointer: coarse), (any-pointer: coarse) {
+    .formatButtons button { min-height: 44px; }
+    #editPanelResize { width: 44px; height: 44px; }
+}
+
+/* Word-level font sizing: the native editor selection works with mouse and touch. */
+#noteEditBox { user-select:text; -webkit-user-select:text; touch-action:auto; }
+#sizeScope { font-weight:normal; font-size:12px; line-height:1.4; color:#555; overflow-wrap:anywhere; }
+#wholeTextSize { width:100%; min-height:30px; font:inherit; font-size:12px; border:1px solid #aab8c9; background:#f3f7fc; color:#244b90; border-radius:4px; cursor:pointer; }
+#wholeTextSize[hidden] { display:none; }
+.mixedSizeLine { position:relative; white-space:pre; }
+.mixedSizeLine > span { position:absolute; white-space:pre; }
+@media (pointer:coarse), (any-pointer:coarse) { #wholeTextSize { min-height:40px; } }
+
+.formatButtons button[aria-pressed="mixed"] { background:#f0f5ff; border-color:#5087dc; border-style:dashed; }
+
+/* Word-level highlighter palette; background colors are separate from text and note fill. */
+.highlightSwatches { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+.highlightSwatches button { min-width:0; min-height:32px; border:1px solid #aaa; background:var(--swatch); border-radius:4px; cursor:pointer; touch-action:manipulation; }
+.highlightSwatches button[aria-pressed="true"] { outline:2px solid #2e69bd; outline-offset:1px; }
+.highlightSwatches button[aria-pressed="mixed"] { outline:2px dashed #2e69bd; outline-offset:1px; }
+.highlightCustom { display:flex; gap:6px; align-items:stretch; }
+#highlightColor { width:48px; flex:0 0 48px; min-height:34px; cursor:pointer; margin:0; }
+#applyHighlight, #clearHighlight { min-width:0; min-height:34px; border:1px solid #aaa; border-radius:4px; background:#f3f3f3; color:#222; font:inherit; font-weight:normal; cursor:pointer; touch-action:manipulation; }
+#applyHighlight { flex:1; }
+#highlightStatus { font-size:11px; color:#555; font-weight:normal; overflow-wrap:anywhere; }
+@media (pointer:coarse), (any-pointer:coarse) { .highlightSwatches button,#highlightColor,#applyHighlight,#clearHighlight { min-height:44px; } }

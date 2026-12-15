@@ -21,6 +21,143 @@ try {
 } catch (e) { console.warn("Wallpaper storage unavailable", e); }
 boardWallpapers = Array.from({length: pages.length}, (_, i) => boardWallpapers[i] || "white");
 let selectedIndex = null;
+// Offsets are native textarea UTF-16 indices; compact runs are persisted with each item.
+let sizeSelection = null, pendingTextEdit = null, sizeEditContext = null;
+function baseTextSize(item) {
+    return Math.max(8, Math.min(144, Number(item.fontSize) || (item.type === "text" ? 24 : 16)));
+}
+function selectedTextItem() {
+    const item = pages[currentPage]?.[selectedIndex];
+    return item && item.type !== "image" ? item : null;
+}
+function expandedSizes(item) {
+    const sizes = Array(String(item.text ?? "").length).fill(baseTextSize(item));
+    for (const r of item.sizeRuns || []) {
+        if (!Number.isInteger(r.start) || !Number.isInteger(r.end) || !Number.isFinite(r.size)) continue;
+        sizes.fill(Math.max(8,Math.min(144,r.size)), Math.max(0,r.start), Math.min(sizes.length,r.end));
+    }
+    return sizes;
+}
+function storeSizes(item, sizes) {
+    const runs = [], base = baseTextSize(item);
+    for (let i=0;i<sizes.length;) {
+        const size = sizes[i]; let end=i+1;
+        while (end<sizes.length && sizes[end]===size) end++;
+        if (size!==base) runs.push({start:i,end,size});
+        i=end;
+    }
+    if (runs.length) item.sizeRuns=runs; else delete item.sizeRuns;
+}
+const formatKeys=['bold','italic','strike','listStyle','highlight'];
+function storeFormat(item,key,values) {
+    const base=window.stickyFormatBase(item,key), runs=[];
+    for(let i=0;i<values.length;) {
+        const value=values[i];let end=i+1;
+        while(end<values.length&&values[end]===value)end++;
+        if(value!==base)runs.push({start:i,end,value});
+        i=end;
+    }
+    if(runs.length) (item.formatRuns??={})[key]=runs;
+    else if(item.formatRuns) {delete item.formatRuns[key];if(!Object.keys(item.formatRuns).length)delete item.formatRuns;}
+}
+function paragraphRange(text,range) {
+    const start=range.start===0?0:text.lastIndexOf('\n',range.start-1)+1;
+    const last=Math.max(range.start,range.end-1);
+    const next=text.indexOf('\n',last);
+    return {start,end:next===-1?text.length+1:next+1};
+}
+function formatScope(item,key) {
+    const values=window.stickyExpandedFormat(item,key);
+    let range=sizeSelection?.item===item?sizeSelection:null;
+    if(range&&key==='listStyle')range=paragraphRange(item.text,range);
+    const slice=range?values.slice(range.start,range.end):values;
+    return slice.length?slice:[window.stickyFormatBase(item,key)];
+}
+function applyScopedFormat(item,key,value) {
+    let range=sizeSelection?.item===item?sizeSelection:null;
+    if(range) {
+        if(key==='listStyle')range=paragraphRange(item.text,range);
+        const values=window.stickyExpandedFormat(item,key);
+        values.fill(value,range.start,range.end);storeFormat(item,key,values);
+    } else {
+        item[key]=value;
+        if(item.formatRuns){delete item.formatRuns[key];if(!Object.keys(item.formatRuns).length)delete item.formatRuns;}
+    }
+}
+function syncSizeScope(refreshInput=true) {
+    const item=selectedTextItem(), hint=get("sizeScope"), field=get("textSize");
+    const range=sizeSelection?.item===item ? sizeSelection : null;
+    const active=!!(range && range.end>range.start);
+    get("wholeTextSize").hidden=!active;
+    if (!item) return;
+    if (active) {
+        const sample=item.text.slice(range.start,range.end).replace(/\s+/g," ");
+        hint.textContent=`Selected text: “${sample.length>42?sample.slice(0,42)+"…":sample}” — size, text styles and highlighter apply here; lists apply to selected lines.`;
+        if (refreshInput) {
+            const sizes=expandedSizes(item).slice(range.start,range.end);
+            const uniform=sizes.every(n=>n===sizes[0]);
+            field.value=uniform?sizes[0]:""; field.placeholder=uniform?"":"Mixed";
+        }
+    } else {
+        hint.textContent="Select text to format or highlight only that selection. Lists apply to selected lines. With no selection, formatting applies to the whole text.";
+        if (refreshInput) { field.value=baseTextSize(item); field.placeholder=""; }
+    }
+    syncTextFormatControls(item);
+}
+function captureSizeSelection() {
+    const item=selectedTextItem(), box=get("noteEditBox");
+    if (!item || box.value!==item.text) return;
+    const start=box.selectionStart,end=box.selectionEnd;
+    const next=start!==end?{item,start,end}:null;
+    if (next?.item===sizeSelection?.item && next?.start===sizeSelection?.start && next?.end===sizeSelection?.end) return;
+    sizeSelection=next; syncSizeScope();
+}
+function resetSizeSelection() { sizeSelection=null; pendingTextEdit=null; sizeEditContext=null; syncSizeScope(); }
+function replaceItemText(item, text, edit) {
+    const old=String(item.text??"");
+    if (old===text) return;
+    if (item.sizeRuns?.length || item.formatRuns) {
+        const sizes=expandedSizes(item);
+        let start=0, oldEnd=old.length, newEnd=text.length;
+        // Native beforeinput positions disambiguate edits in repeated words.
+        if (edit?.item===item && edit.text===old) {
+            let a=edit.start,b=edit.end;
+            if (a===b && edit.type==='deleteContentBackward') a=Math.max(0,a-(old.length-text.length));
+            if (a===b && edit.type==='deleteContentForward') b=Math.min(old.length,b+(old.length-text.length));
+            const inserted=text.length-(old.length-(b-a));
+            if (inserted>=0 && old.slice(0,a)===text.slice(0,a) && old.slice(b)===text.slice(a+inserted)) {
+                start=a;oldEnd=b;newEnd=a+inserted;
+            } else edit=null;
+        } else edit=null;
+        if (!edit) {
+            while(start<old.length && start<text.length && old[start]===text[start]) start++;
+            while(oldEnd>start && newEnd>start && old[oldEnd-1]===text[newEnd-1]) {oldEnd--;newEnd--;}
+        }
+        const inherited=(oldEnd>start?sizes[start]:sizes[start-1]??sizes[start])??baseTextSize(item);
+        const next=sizes.slice(0,start).concat(Array(newEnd-start).fill(inherited),sizes.slice(oldEnd));
+        const updated={};
+        for(const key of formatKeys) {
+            if(!item.formatRuns?.[key]?.length)continue;
+            const values=window.stickyExpandedFormat(item,key);
+            let v=(oldEnd>start?values[start]:values[start-1]??values[start])??window.stickyFormatBase(item,key);
+            if(key==='listStyle') {
+                const lineEnd=old.indexOf('\n',start);
+                v=values[lineEnd===-1?old.length:lineEnd];
+            }
+            updated[key]=values.slice(0,start).concat(Array(newEnd-start).fill(v),values.slice(oldEnd));
+            if(key==='listStyle') {
+                // A list is a paragraph attribute, including empty lines. Normalize after splits/merges.
+                let a=0;
+                for(let i=0;i<=text.length;i++)if(i===text.length||text[i]==='\n') {
+                    updated[key].fill(updated[key][i]??'none',a,i+1);a=i+1;
+                }
+            }
+        }
+        item.text=text; storeSizes(item,next);
+        for(const [key,values] of Object.entries(updated))storeFormat(item,key,values);
+    } else item.text=text;
+}
+
 
 const get = (id) => document.getElementById(id);
 
@@ -168,13 +305,17 @@ function selectNote(idx) {
         }
         if (isText) {
             get("textAlign").value = item.align || "left";
-            get("textBold").checked = !!item.bold;
         }
-        panel.style.display = "block";
+        if (!isImage) syncTextFormatControls(item);
+        panel.style.display = "flex";
         keepEditPanelOnScreen();
         const editBox = get("noteEditBox");
         const picker = get("colorPicker");
-        if(!isImage && editBox) editBox.value = item.text;
+        if(!isImage && editBox) {
+            editBox.value = item.text;
+            editBox.setSelectionRange(0,0);
+        }
+        resetSizeSelection();
         if(!isImage && picker) picker.value = item.color;
     }
 }
@@ -265,19 +406,79 @@ function setupImageResize(div, idx) {
 }
 
 // Text boxes resize independently in each direction, in local rotated coordinates.
+function syncTextFormatControls(item) {
+    const pressed=(id,values,target)=>{
+        const all=values.every(v=>v===target), some=values.some(v=>v===target);
+        get(id).setAttribute('aria-pressed',all?'true':some?'mixed':'false');
+    };
+    for(const [id,key] of [['textBold','bold'],['textItalic','italic'],['textStrike','strike']])pressed(id,formatScope(item,key),true);
+    const highlightValues=formatScope(item,'highlight');
+    for(const button of document.querySelectorAll('[data-highlight]')) {
+        const color=button.dataset.highlight;
+        button.setAttribute('aria-pressed',highlightValues.every(v=>v===color)?'true':highlightValues.some(v=>v===color)?'mixed':'false');
+    }
+    const highlightUniform=highlightValues.every(v=>v===highlightValues[0]);
+    get('highlightStatus').textContent=highlightUniform?(highlightValues[0]?'Highlighted: '+highlightValues[0].toUpperCase():'No highlight'):'Mixed highlighting';
+    const listValues=formatScope(item,'listStyle');
+    pressed('bulletList',listValues,'bullet');pressed('numberList',listValues,'number');
+    get('listHint').hidden=false;
+    get('listHint').textContent='Lists apply to the selected lines, even if only part of a line is highlighted. With no selection, the entire note is formatted. Tap an active style to remove it.';
+}
+
 function renderTextContent(div, item) {
     const content = div.querySelector(".noteContent");
     const layout = window.stickyTextLayout(item);
+    if (layout.mixed) {
+        content.style.font=layout.font;
+        content.style.color=layout.color;
+        content.style.paddingTop=layout.top+"px";
+        content.style.textAlign="left";
+        content.style.lineHeight="normal";
+        content.replaceChildren(...layout.rows.map(line=>{
+            const row=document.createElement("div");
+            row.className="boardTextLine mixedSizeLine";
+            row.style.height=line.height+"px";
+            const add=(seg,x,marker=false)=>{
+                const span=document.createElement("span");
+                if(marker) span.className="boardListMarker";
+                span.textContent=seg.text;
+                span.style.font=seg.font;
+                span.style.left=x+"px";
+                span.style.top=(line.baseline-seg.ascent)+"px";
+                span.style.lineHeight=(seg.ascent+seg.descent)+"px";
+                if(seg.highlight&&!marker) {span.style.backgroundColor=seg.highlight;span.style.width=seg.width+'px';}
+                if(seg.strike&&!marker) span.style.textDecoration="line-through";
+                row.append(span);
+            };
+            if(line.marker) add(line.marker,0,true);
+            let x=line.x;
+            for(const seg of line.segments) {add(seg,x);x+=seg.width;}
+            return row;
+        }));
+        return;
+    }
     content.style.font = layout.font;
     content.style.color = layout.color;
     content.style.paddingTop = layout.top + "px";
     content.style.textAlign = layout.align;
     content.style.lineHeight = layout.lineHeight + "px";
-    content.replaceChildren(...layout.lines.map(line => {
+    content.replaceChildren(...layout.rows.map(line => {
         const row = document.createElement("div");
         row.className = "boardTextLine";
         row.style.height = layout.lineHeight + "px";
-        row.textContent = line;
+        if (layout.list) {
+            row.style.display = "flex";
+            row.style.textAlign = "left";
+            const marker = document.createElement("span");
+            marker.className = "boardListMarker";
+            marker.style.width = layout.indent + "px";
+            marker.textContent = line.marker;
+            row.append(marker);
+        }
+        const text = document.createElement("span");
+        text.textContent = line.text;
+        if (layout.strike) text.style.textDecoration = "line-through";
+        row.append(text);
         return row;
     }));
 }
@@ -425,6 +626,43 @@ function setupEditPanelDrag() {
     handle.addEventListener("pointerup", endDrag);
     handle.addEventListener("pointercancel", endDrag);
     handle.addEventListener("lostpointercapture", endDrag);
+    const grip = get("editPanelResize");
+    let resizing = null;
+    function resizePanel(w, h) {
+        const bounds = board.getBoundingClientRect();
+        const rect = panel.getBoundingClientRect();
+        const maxW = Math.max(1, Math.min(bounds.right, document.documentElement.clientWidth) - rect.left - 8);
+        const maxH = Math.max(1, Math.min(bounds.bottom, document.documentElement.clientHeight) - rect.top - 8);
+        panel.style.width = Math.max(Math.min(200, maxW), Math.min(w, maxW)) + "px";
+        panel.style.height = Math.max(Math.min(150, maxH), Math.min(h, maxH)) + "px";
+        keepEditPanelOnScreen();
+    }
+    grip.addEventListener("pointerdown", e => {
+        if (!e.isPrimary || e.button !== 0 || resizing || editPanelDrag) return;
+        e.preventDefault(); e.stopPropagation();
+        const rect = panel.getBoundingClientRect();
+        resizing = {id:e.pointerId, x:e.clientX, y:e.clientY, w:rect.width, h:rect.height};
+        grip.setPointerCapture(e.pointerId);
+        panel.classList.add("is-resizing");
+    });
+    grip.addEventListener("pointermove", e => {
+        if (!resizing || resizing.id !== e.pointerId) return;
+        resizePanel(resizing.w + e.clientX - resizing.x, resizing.h + e.clientY - resizing.y);
+    });
+    const endResize = e => {
+        if (!resizing || resizing.id !== e.pointerId) return;
+        resizing = null;
+        panel.classList.remove("is-resizing");
+        if (grip.hasPointerCapture(e.pointerId)) grip.releasePointerCapture(e.pointerId);
+    };
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) grip.addEventListener(type, endResize);
+    grip.addEventListener("keydown", e => {
+        const delta = {ArrowLeft:[-20,0], ArrowRight:[20,0], ArrowUp:[0,-20], ArrowDown:[0,20]}[e.key];
+        if (!delta) return;
+        e.preventDefault();
+        const rect = panel.getBoundingClientRect();
+        resizePanel(rect.width + delta[0], rect.height + delta[1]);
+    });
     window.addEventListener("resize", () => keepEditPanelOnScreen());
     if (window.visualViewport) {
         window.visualViewport.addEventListener("resize", () => keepEditPanelOnScreen());
@@ -709,6 +947,7 @@ function setupBoardImageUpload() {
 }
 function clearBoardSelection() {
     selectedIndex = null;
+    resetSizeSelection();
     get("editPanel").style.display = "none";
     setWallpaperMenu(false);
 }
@@ -792,9 +1031,10 @@ document.addEventListener("DOMContentLoaded", () => {
     function updateTextStyle(property, value) {
         const item = pages[currentPage][selectedIndex];
         if (selectedIndex === null || !item || item.type === "image") return;
-        if ((property === "bold" || property === "align") && item.type !== "text") return;
+        if (property === "align" && item.type !== "text") return;
         if (property === "textColor" && item.type === "text") return;
-        item[property] = value;
+        if(formatKeys.includes(property))applyScopedFormat(item,property,value);else item[property] = value;
+        syncTextFormatControls(item);
         const div = get("page").children[selectedIndex];
         if (div) renderTextContent(div, item);
         saveData();
@@ -806,15 +1046,73 @@ document.addEventListener("DOMContentLoaded", () => {
     function setTextSize(e, commit) {
         const item = pages[currentPage][selectedIndex];
         if (!item || item.type === "image") return;
+        // A change event can arrive after another note was selected. Never apply it to that note.
+        if (!commit) sizeEditContext={item,range:sizeSelection};
+        else {
+            const context=sizeEditContext; sizeEditContext=null;
+            if (!context || context.item!==item || context.range!==sizeSelection) return;
+        }
         if (!commit && (!e.target.value || !e.target.validity.valid)) return;
         const size = Math.max(8, Math.min(144, Math.round(Number(e.target.value) || (item.type === "text" ? 24 : 16))));
         if (commit) e.target.value = size;
-        updateTextStyle("fontSize", size);
+        const range=sizeSelection?.item===item ? sizeSelection : null;
+        if (range && range.end>range.start) {
+            const sizes=expandedSizes(item);
+            sizes.fill(size,range.start,range.end);
+            storeSizes(item,sizes);
+        } else {
+            item.fontSize=size;
+            delete item.sizeRuns;
+        }
+        const div=get("page").children[selectedIndex];
+        if(div) renderTextContent(div,item);
+        saveData();
+        syncSizeScope(false);
     }
+    const noteBox=get("noteEditBox");
+    for(const type of ["select","selectionchange","keyup","pointerup","touchend","focus"]) {
+        noteBox.addEventListener(type,()=>{if(document.activeElement===noteBox) captureSizeSelection();});
+    }
+    document.addEventListener("selectionchange",()=>{if(document.activeElement===noteBox) captureSizeSelection();});
+    noteBox.addEventListener("blur",captureSizeSelection);
+    for(const id of ['textSize','textBold','textItalic','textStrike','bulletList','numberList','highlightColor','applyHighlight','clearHighlight']) {
+        safeBind(id,'pointerdown',()=>{if(document.activeElement===noteBox)captureSizeSelection();});
+    }
+    for(const button of document.querySelectorAll('[data-highlight]')) {
+        button.addEventListener('pointerdown',()=>{if(document.activeElement===noteBox)captureSizeSelection();});
+        button.addEventListener('click',()=>{
+            get('highlightColor').value=button.dataset.highlight;
+            updateTextStyle('highlight',button.dataset.highlight);
+        });
+    }
+    safeBind('applyHighlight','click',()=>updateTextStyle('highlight',get('highlightColor').value.toLowerCase()));
+    safeBind('clearHighlight','click',()=>updateTextStyle('highlight',''));
+    safeBind("wholeTextSize","click",()=>{
+        const end=noteBox.selectionEnd; noteBox.setSelectionRange(end,end);
+        sizeSelection=null; syncSizeScope();
+    });
+    noteBox.addEventListener("beforeinput",e=>{
+        pendingTextEdit={item:selectedTextItem(),text:noteBox.value,start:noteBox.selectionStart,end:noteBox.selectionEnd,type:e.inputType};
+    });
     safeBind("textSize", "input", e => setTextSize(e, false));
     safeBind("textSize", "change", e => setTextSize(e, true));
     safeBind("textAlign", "change", e => updateTextStyle("align", e.target.value));
-    safeBind("textBold", "change", e => updateTextStyle("bold", e.target.checked));
+    for (const [id, property] of [["textBold", "bold"], ["textItalic", "italic"], ["textStrike", "strike"]]) {
+        safeBind(id, "click", () => {
+            const item = pages[currentPage][selectedIndex];
+            if (!item || item.type === "image") return;
+            const active = formatScope(item,property).every(v=>v===true);
+            updateTextStyle(property, !active);
+        });
+    }
+    for (const [id, style] of [["bulletList", "bullet"], ["numberList", "number"]]) {
+        safeBind(id, "click", () => {
+            const item = pages[currentPage][selectedIndex];
+            if (!item || item.type === "image") return;
+            updateTextStyle("listStyle", formatScope(item,"listStyle").every(v=>v===style) ? "none" : style);
+            keepEditPanelOnScreen();
+        });
+    }
 
     safeBind("leftArrow", clickEvent, () => {
         if (currentPage > 0) { clearBoardSelection(); currentPage--; renderPage(); }
@@ -829,8 +1127,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
     safeBind("noteEditBox", "input", (e) => {
         if (selectedIndex !== null && pages[currentPage][selectedIndex].type !== "image") {
-            pages[currentPage][selectedIndex].text = e.target.value;
-            renderPage();
+            const item=pages[currentPage][selectedIndex];
+            replaceItemText(item,e.target.value,pendingTextEdit);
+            pendingTextEdit=null;
+            sizeSelection=null;
+            const div=get("page").children[selectedIndex];
+            if(div) renderTextContent(div,item);
+            syncSizeScope(); captureSizeSelection();
             saveData();
         }
     });
@@ -854,6 +1157,7 @@ document.addEventListener("DOMContentLoaded", () => {
     safeBind("page", "click", (e) => {
         if (e.target.id === "page") {
             selectedIndex = null;
+            resetSizeSelection();
             const panel = get("editPanel");
             if(panel) panel.style.display = "none";
             document.querySelectorAll(".noteItem").forEach(n => n.classList.remove("selected"));

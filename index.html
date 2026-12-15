@@ -80,6 +80,7 @@
             <label for="noteEditBox" id="editPanelTitle">Edit Note</label>
             <span class="panelGrip" aria-hidden="true">⠿</span>
         </div>
+        <div id="editPanelBody">
         <div id="noteFields">
             <textarea id="noteEditBox" rows="4" aria-label="Note or text box content"></textarea>
             <label for="colorPicker" id="colorPickerLabel">Note Color</label>
@@ -93,17 +94,47 @@
             <label for="fontFamily">Font Family</label>
             <select id="fontFamily"></select>
             <label for="textSize">Text Size (px)</label>
-            <input id="textSize" type="number" min="8" max="144" step="1" value="16" inputmode="numeric">
+            <input id="textSize" type="number" min="8" max="144" step="1" value="16" inputmode="numeric" aria-describedby="sizeScope">
+            <small id="sizeScope" aria-live="polite">Select text to apply formatting, lists or highlighter.</small>
+            <button type="button" id="wholeTextSize" hidden>Apply to whole text instead</button>
+            <label id="highlightLabel">Text Highlighter</label>
+            <div class="highlightSwatches" role="group" aria-labelledby="highlightLabel">
+                <button type="button" data-highlight="#ffff00" style="--swatch:#ffff00" title="Yellow highlight" aria-label="Yellow highlight" aria-pressed="false"></button>
+                <button type="button" data-highlight="#9ef59b" style="--swatch:#9ef59b" title="Green highlight" aria-label="Green highlight" aria-pressed="false"></button>
+                <button type="button" data-highlight="#9edbff" style="--swatch:#9edbff" title="Blue highlight" aria-label="Blue highlight" aria-pressed="false"></button>
+                <button type="button" data-highlight="#ffb6dd" style="--swatch:#ffb6dd" title="Pink highlight" aria-label="Pink highlight" aria-pressed="false"></button>
+                <button type="button" data-highlight="#ffd08a" style="--swatch:#ffd08a" title="Orange highlight" aria-label="Orange highlight" aria-pressed="false"></button>
+                <button type="button" data-highlight="#d9baff" style="--swatch:#d9baff" title="Purple highlight" aria-label="Purple highlight" aria-pressed="false"></button>
+            </div>
+            <div class="highlightCustom">
+                <input type="color" id="highlightColor" value="#ffff00" aria-label="Custom highlighter color" title="Custom highlighter color">
+                <button type="button" id="applyHighlight">Apply Color</button>
+            </div>
+            <button type="button" id="clearHighlight">Remove Highlight</button>
+            <small id="highlightStatus" aria-live="polite"></small>
+            <label id="styleLabel">Text Style</label>
+            <div class="formatButtons" role="group" aria-labelledby="styleLabel">
+                <button type="button" id="textBold" aria-label="Bold" title="Bold" aria-pressed="false"><b>B</b></button>
+                <button type="button" id="textItalic" aria-label="Italic" title="Italic" aria-pressed="false"><i>I</i></button>
+                <button type="button" id="textStrike" aria-label="Strikethrough" title="Strikethrough" aria-pressed="false"><s>S</s></button>
+            </div>
+            <label id="listLabel">List Style</label>
+            <div class="formatButtons" role="group" aria-labelledby="listLabel">
+                <button type="button" id="bulletList" aria-label="Bulleted list" title="Bulleted list" aria-pressed="false"><span aria-hidden="true">• ☰</span></button>
+                <button type="button" id="numberList" aria-label="Numbered list" title="Numbered list" aria-pressed="false"><span aria-hidden="true">1. ☰</span></button>
+            </div>
+            <small id="listHint" hidden>Each new line becomes a list item. Tap the active list button again to turn it off.</small>
         </div>
         <div id="textFields" hidden>
             <label for="textAlign">Alignment</label>
             <select id="textAlign"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select>
-            <label class="textBoldLabel"><input id="textBold" type="checkbox"> Bold</label>
         </div>
         <div id="layerControls">
             <button id="frontBtn">Bring Front</button>
             <button id="backBtnLayer">Send Back</button>
         </div>
+        </div>
+        <div class="editPanelFooter"><button type="button" id="editPanelResize" title="Drag to resize editor. Arrow keys also resize." aria-label="Resize editor with arrow keys or drag"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 20 20 5M12 20l8-8m-1 8 1-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
     </div>
 </div>
 
