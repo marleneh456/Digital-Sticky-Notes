@@ -176,6 +176,7 @@ menuToggle.onclick = () => {
 function saveData() {
     localStorage.setItem("stickyPages", JSON.stringify(pages));
     localStorage.setItem("boardZoom", zoomLevel);
+    window.stickySync?.changed();
 }
 
 function getPos(e) {
