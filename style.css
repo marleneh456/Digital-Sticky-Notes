@@ -538,5 +538,3 @@ html, body{
 #noteBackgroundFields { display:grid; gap:6px; }
 #noteBackgroundFields[hidden] { display:none; }
 #textColorStatus { font-size:11px; font-weight:normal; color:#555; }
-#applyTextColor { min-height:34px; border:1px solid #aaa; border-radius:4px; background:#f3f3f3; color:#222; font:inherit; font-weight:normal; cursor:pointer; touch-action:manipulation; }
-@media (pointer:coarse), (any-pointer:coarse) { #applyTextColor { min-height:44px; } }

@@ -92,14 +92,13 @@
             <div id="noteTextColorFields" hidden>
                 <label for="noteTextColor">Text Color</label>
                 <input type="color" id="noteTextColor" value="#000000" aria-describedby="textColorStatus sizeScope">
-                <button type="button" id="applyTextColor">Apply Text Color</button>
                 <small id="textColorStatus" aria-live="polite">#000000</small>
             </div>
             <label for="fontFamily">Font Family</label>
-            <select id="fontFamily"></select>
+            <select id="fontFamily" aria-describedby="sizeScope"></select>
             <label for="textSize">Text Size (px)</label>
             <input id="textSize" type="number" min="8" max="144" step="1" value="16" inputmode="numeric" aria-describedby="sizeScope">
-            <small id="sizeScope" aria-live="polite">Select text to apply formatting, lists or highlighter.</small>
+            <small id="sizeScope" aria-live="polite">Select text to change its color, font family, size, styles, lists or highlighting.</small>
             <button type="button" id="wholeTextSize" hidden>Apply to whole text instead</button>
             <label id="highlightLabel">Text Highlighter</label>
             <div class="highlightSwatches" role="group" aria-labelledby="highlightLabel">

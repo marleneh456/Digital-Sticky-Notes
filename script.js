@@ -48,7 +48,7 @@ function storeSizes(item, sizes) {
     }
     if (runs.length) item.sizeRuns=runs; else delete item.sizeRuns;
 }
-const formatKeys=['bold','italic','strike','listStyle','highlight','textColor'];
+const formatKeys=['bold','italic','strike','listStyle','highlight','textColor','fontFamily'];
 function storeFormat(item,key,values) {
     const base=window.stickyFormatBase(item,key), runs=[];
     for(let i=0;i<values.length;) {
@@ -92,14 +92,14 @@ function syncSizeScope(refreshInput=true) {
     if (!item) return;
     if (active) {
         const sample=item.text.slice(range.start,range.end).replace(/\s+/g," ");
-        hint.textContent=`Selected text: “${sample.length>42?sample.slice(0,42)+"…":sample}” — size, text color, text styles and highlighter apply here; lists apply to selected lines.`;
+        hint.textContent=`Selected text: “${sample.length>42?sample.slice(0,42)+"…":sample}” — size, text color, font family, text styles and highlighter apply here; lists apply to selected lines.`;
         if (refreshInput) {
             const sizes=expandedSizes(item).slice(range.start,range.end);
             const uniform=sizes.every(n=>n===sizes[0]);
             field.value=uniform?sizes[0]:""; field.placeholder=uniform?"":"Mixed";
         }
     } else {
-        hint.textContent="Select words to change their text color, size, styles or highlighting. Lists apply to selected lines. With no selection, formatting applies to the whole text.";
+        hint.textContent="Select words to change their text color, font family, size, styles or highlighting. Lists apply to selected lines. With no selection, formatting applies to the whole text.";
         if (refreshInput) { field.value=baseTextSize(item); field.placeholder=""; }
     }
     syncTextFormatControls(item);
@@ -416,6 +416,9 @@ function syncTextFormatControls(item) {
     const uniformColor=colorValues.every(v=>v===colorValues[0]);
     get('noteTextColor').value=colorValues[0];
     get('textColorStatus').textContent=uniformColor?colorValues[0].toUpperCase():'Mixed text colors';
+    const familyValues=formatScope(item,'fontFamily');
+    const uniformFamily=familyValues.every(v=>v===familyValues[0]);
+    get('fontFamily').value=uniformFamily?familyValues[0]:'';
     const highlightValues=formatScope(item,'highlight');
     for(const button of document.querySelectorAll('[data-highlight]')) {
         const color=button.dataset.highlight;
@@ -1028,6 +1031,9 @@ document.addEventListener("DOMContentLoaded", () => {
         get("noteEditBox").select();
     });
 
+    const mixedFont=new Option('Mixed fonts','');
+    mixedFont.disabled=true;
+    get('fontFamily').add(mixedFont);
     for (const [name, family] of Object.entries(window.stickyFonts)) {
         const option = new Option(name, name);
         option.style.fontFamily = family;
@@ -1060,10 +1066,17 @@ document.addEventListener("DOMContentLoaded", () => {
     };
     safeBind('noteTextColor','input',changeTextColor);
     safeBind('noteTextColor','change',changeTextColor);
-    safeBind('applyTextColor','pointerdown',()=>{if(document.activeElement===get('noteEditBox'))captureSizeSelection();});
-    safeBind('applyTextColor','click',()=>updateTextStyle('textColor',get('noteTextColor').value.toLowerCase()));
-    safeBind("fontFamily", "change", e => {
-        if (Object.hasOwn(window.stickyFonts, e.target.value)) updateTextStyle("fontFamily", e.target.value);
+    let fontContext=null;
+    const rememberFontTarget=()=>{
+        if(document.activeElement===get('noteEditBox'))captureSizeSelection();
+        fontContext={item:selectedTextItem(),range:sizeSelection};
+    };
+    safeBind('fontFamily','pointerdown',rememberFontTarget);
+    safeBind('fontFamily','focus',rememberFontTarget);
+    safeBind('fontFamily','change',e=>{
+        const item=selectedTextItem();
+        if(!item || (fontContext && (fontContext.item!==item || fontContext.range!==sizeSelection)))return;
+        if(Object.hasOwn(window.stickyFonts,e.target.value))updateTextStyle('fontFamily',e.target.value);
     });
     function setTextSize(e, commit) {
         const item = pages[currentPage][selectedIndex];

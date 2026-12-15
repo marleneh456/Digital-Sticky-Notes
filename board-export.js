@@ -49,13 +49,13 @@
     const textMeasure = canvasOf(1,1).getContext('2d');
     // Character ranges for text styles; paragraph ranges for lists (including the end sentinel).
     const validHighlight = value => typeof value==='string' && /^#[0-9a-f]{6}$/i.test(value);
-    const formatBase = (n,key) => key==='textColor' ? (validHighlight(n.type==='text'?n.color:n.textColor)?(n.type==='text'?n.color:n.textColor).toLowerCase():'#000000') : key==='highlight' ? (validHighlight(n.highlight)?n.highlight.toLowerCase():'') : key==='listStyle' ? (['bullet','number'].includes(n.listStyle)?n.listStyle:'none') : key==='bold' ? (n.bold ?? n.type!=='text') : !!n[key];
+    const formatBase = (n,key) => key==='fontFamily' ? (Object.hasOwn(fonts,n.fontFamily)?n.fontFamily:'Arial') : key==='textColor' ? (validHighlight(n.type==='text'?n.color:n.textColor)?(n.type==='text'?n.color:n.textColor).toLowerCase():'#000000') : key==='highlight' ? (validHighlight(n.highlight)?n.highlight.toLowerCase():'') : key==='listStyle' ? (['bullet','number'].includes(n.listStyle)?n.listStyle:'none') : key==='bold' ? (n.bold ?? n.type!=='text') : !!n[key];
     function expandedFormat(n,key) {
         const len=String(n.text??'').length+(key==='listStyle'?1:0);
         const values=Array(len).fill(formatBase(n,key));
         for(const r of n.formatRuns?.[key]||[]) {
             if(!Number.isInteger(r.start)||!Number.isInteger(r.end)||r.start<0||r.end<=r.start)continue;
-            if(key==='textColor'?!validHighlight(r.value):key==='highlight'?(r.value!==''&&!validHighlight(r.value)):key==='listStyle'?!['none','bullet','number'].includes(r.value):typeof r.value!=='boolean')continue;
+            if(key==='fontFamily'?!Object.hasOwn(fonts,r.value):key==='textColor'?!validHighlight(r.value):key==='highlight'?(r.value!==''&&!validHighlight(r.value)):key==='listStyle'?!['none','bullet','number'].includes(r.value):typeof r.value!=='boolean')continue;
             values.fill(['highlight','textColor'].includes(key)?r.value.toLowerCase():r.value,Math.min(len,r.start),Math.min(len,r.end));
         }
         return values;
@@ -66,7 +66,7 @@
     function mixedTextLayout(n) {
         const isText=n.type==='text', size=Math.max(8,Math.min(144,Number(n.fontSize)||(isText?24:16)));
         const family=Object.hasOwn(fonts,n.fontFamily)?fonts[n.fontFamily]:fonts.Arial;
-        const fontFor=(z,b=formatBase(n,'bold'),i=formatBase(n,'italic'))=>`${i?'italic':'normal'} ${b?'bold':'normal'} ${z}px ${family}`;
+        const fontFor=(z,b=formatBase(n,'bold'),i=formatBase(n,'italic'),f=formatBase(n,'fontFamily'))=>`${i?'italic':'normal'} ${b?'bold':'normal'} ${z}px ${fonts[f]||family}`;
         const padding=isText?6:15, width=Number(isText?n.width:n.size)||150, height=Number(isText?n.height:n.size)||150;
         const fullWidth=Math.max(1,width-2*padding);
         const text=String(n.text??''), sizes=Array(text.length).fill(size);
@@ -74,10 +74,10 @@
             if(!Number.isInteger(r.start)||!Number.isInteger(r.end)||!Number.isFinite(r.size))continue;
             sizes.fill(Math.max(8,Math.min(144,r.size)),Math.max(0,r.start),Math.min(sizes.length,r.end));
         }
-        const bold=expandedFormat(n,'bold'), italic=expandedFormat(n,'italic'), strike=expandedFormat(n,'strike'), lists=expandedFormat(n,'listStyle'), highlights=expandedFormat(n,'highlight'), colors=expandedFormat(n,'textColor');
+        const bold=expandedFormat(n,'bold'), italic=expandedFormat(n,'italic'), strike=expandedFormat(n,'strike'), lists=expandedFormat(n,'listStyle'), highlights=expandedFormat(n,'highlight'), colors=expandedFormat(n,'textColor'), families=expandedFormat(n,'fontFamily');
         const list=lists.some(v=>v!=='none');
-        const makeSeg=(text,z,b=formatBase(n,'bold'),i=formatBase(n,'italic'),st=formatBase(n,'strike'),highlight='',color=formatBase(n,'textColor'))=>{
-            const font=fontFor(z,b,i);textMeasure.font=font;
+        const makeSeg=(text,z,b=formatBase(n,'bold'),i=formatBase(n,'italic'),st=formatBase(n,'strike'),highlight='',color=formatBase(n,'textColor'),f=formatBase(n,'fontFamily'))=>{
+            const font=fontFor(z,b,i,f);textMeasure.font=font;
             const m=textMeasure.measureText(text);
             return {text,size:z,font,strike:st,highlight,color,width:m.width,ascent:m.fontBoundingBoxAscent??z*.8,descent:m.fontBoundingBoxDescent??z*.2};
         };
@@ -89,9 +89,9 @@
             const groups=[];
             for(const c of chars) {
                 const prev=groups[groups.length-1];
-                if(prev&&prev.size===c.size&&prev.bold===c.bold&&prev.italic===c.italic&&prev.strike===c.strike&&prev.highlight===c.highlight&&prev.color===c.color)prev.text+=c.text;else groups.push({...c});
+                if(prev&&prev.size===c.size&&prev.bold===c.bold&&prev.italic===c.italic&&prev.strike===c.strike&&prev.highlight===c.highlight&&prev.color===c.color&&prev.family===c.family)prev.text+=c.text;else groups.push({...c});
             }
-            return groups.map(g=>makeSeg(g.text,g.size,g.bold,g.italic,g.strike,g.highlight,g.color));
+            return groups.map(g=>makeSeg(g.text,g.size,g.bold,g.italic,g.strike,g.highlight,g.color,g.family));
         }
         const measure=chars=>segments(chars).reduce((a,b)=>a+b.width,0);
         let offset=0,index=0,previousList='none';
@@ -118,7 +118,7 @@
             for(const token of paragraph.match(/\s+|\S+/gu)||[]) {
                 const chars=[];
                 for(const ch of token) {
-                    const z=sizes[offset]||size, fmt={size:z,bold:bold[offset],italic:italic[offset],strike:strike[offset],highlight:highlights[offset],color:colors[offset]};offset+=ch.length;
+                    const z=sizes[offset]||size, fmt={size:z,bold:bold[offset],italic:italic[offset],strike:strike[offset],highlight:highlights[offset],color:colors[offset],family:families[offset]};offset+=ch.length;
                     if(ch==='\t')for(let j=0;j<4;j++)chars.push({text:' ',...fmt});
                     else chars.push({text:ch,...fmt});
                 }
