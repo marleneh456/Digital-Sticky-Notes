@@ -83,13 +83,17 @@
         <div id="editPanelBody">
         <div id="noteFields">
             <textarea id="noteEditBox" rows="4" aria-label="Note or text box content"></textarea>
-            <label for="colorPicker" id="colorPickerLabel">Note Color</label>
-            <input type="color" id="colorPicker">
+            <div id="noteBackgroundFields">
+                <label for="colorPicker" id="colorPickerLabel">Note Color</label>
+                <input type="color" id="colorPicker">
+            </div>
         </div>
         <div id="fontFields" hidden>
             <div id="noteTextColorFields" hidden>
                 <label for="noteTextColor">Text Color</label>
-                <input type="color" id="noteTextColor" value="#000000">
+                <input type="color" id="noteTextColor" value="#000000" aria-describedby="textColorStatus sizeScope">
+                <button type="button" id="applyTextColor">Apply Text Color</button>
+                <small id="textColorStatus" aria-live="polite">#000000</small>
             </div>
             <label for="fontFamily">Font Family</label>
             <select id="fontFamily"></select>

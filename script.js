@@ -48,7 +48,7 @@ function storeSizes(item, sizes) {
     }
     if (runs.length) item.sizeRuns=runs; else delete item.sizeRuns;
 }
-const formatKeys=['bold','italic','strike','listStyle','highlight'];
+const formatKeys=['bold','italic','strike','listStyle','highlight','textColor'];
 function storeFormat(item,key,values) {
     const base=window.stickyFormatBase(item,key), runs=[];
     for(let i=0;i<values.length;) {
@@ -80,7 +80,7 @@ function applyScopedFormat(item,key,value) {
         const values=window.stickyExpandedFormat(item,key);
         values.fill(value,range.start,range.end);storeFormat(item,key,values);
     } else {
-        item[key]=value;
+        if(key==='textColor'&&item.type==='text')item.color=value;else item[key]=value;
         if(item.formatRuns){delete item.formatRuns[key];if(!Object.keys(item.formatRuns).length)delete item.formatRuns;}
     }
 }
@@ -92,14 +92,14 @@ function syncSizeScope(refreshInput=true) {
     if (!item) return;
     if (active) {
         const sample=item.text.slice(range.start,range.end).replace(/\s+/g," ");
-        hint.textContent=`Selected text: “${sample.length>42?sample.slice(0,42)+"…":sample}” — size, text styles and highlighter apply here; lists apply to selected lines.`;
+        hint.textContent=`Selected text: “${sample.length>42?sample.slice(0,42)+"…":sample}” — size, text color, text styles and highlighter apply here; lists apply to selected lines.`;
         if (refreshInput) {
             const sizes=expandedSizes(item).slice(range.start,range.end);
             const uniform=sizes.every(n=>n===sizes[0]);
             field.value=uniform?sizes[0]:""; field.placeholder=uniform?"":"Mixed";
         }
     } else {
-        hint.textContent="Select text to format or highlight only that selection. Lists apply to selected lines. With no selection, formatting applies to the whole text.";
+        hint.textContent="Select words to change their text color, size, styles or highlighting. Lists apply to selected lines. With no selection, formatting applies to the whole text.";
         if (refreshInput) { field.value=baseTextSize(item); field.placeholder=""; }
     }
     syncTextFormatControls(item);
@@ -296,12 +296,12 @@ function selectNote(idx) {
         get("noteFields").hidden = isImage;
         get("textFields").hidden = !isText;
         get("fontFields").hidden = isImage;
-        get("noteTextColorFields").hidden = isImage || isText;
-        get("colorPickerLabel").textContent = isText ? "Text Color" : "Note Color";
+        get("noteTextColorFields").hidden = isImage;
+        get("noteBackgroundFields").hidden = isImage || isText;
         if (!isImage) {
             get("textSize").value = item.fontSize || (isText ? 24 : 16);
             get("fontFamily").value = Object.hasOwn(window.stickyFonts, item.fontFamily) ? item.fontFamily : "Arial";
-            get("noteTextColor").value = item.textColor || "#000000";
+            get("noteTextColor").value = window.stickyFormatBase(item,"textColor");
         }
         if (isText) {
             get("textAlign").value = item.align || "left";
@@ -316,7 +316,7 @@ function selectNote(idx) {
             editBox.setSelectionRange(0,0);
         }
         resetSizeSelection();
-        if(!isImage && picker) picker.value = item.color;
+        if(!isImage && !isText && picker) picker.value = item.color || "#fff740";
     }
 }
 
@@ -412,6 +412,10 @@ function syncTextFormatControls(item) {
         get(id).setAttribute('aria-pressed',all?'true':some?'mixed':'false');
     };
     for(const [id,key] of [['textBold','bold'],['textItalic','italic'],['textStrike','strike']])pressed(id,formatScope(item,key),true);
+    const colorValues=formatScope(item,'textColor');
+    const uniformColor=colorValues.every(v=>v===colorValues[0]);
+    get('noteTextColor').value=colorValues[0];
+    get('textColorStatus').textContent=uniformColor?colorValues[0].toUpperCase():'Mixed text colors';
     const highlightValues=formatScope(item,'highlight');
     for(const button of document.querySelectorAll('[data-highlight]')) {
         const color=button.dataset.highlight;
@@ -443,6 +447,7 @@ function renderTextContent(div, item) {
                 if(marker) span.className="boardListMarker";
                 span.textContent=seg.text;
                 span.style.font=seg.font;
+                span.style.color=seg.color||layout.color;
                 span.style.left=x+"px";
                 span.style.top=(line.baseline-seg.ascent)+"px";
                 span.style.lineHeight=(seg.ascent+seg.descent)+"px";
@@ -1032,14 +1037,31 @@ document.addEventListener("DOMContentLoaded", () => {
         const item = pages[currentPage][selectedIndex];
         if (selectedIndex === null || !item || item.type === "image") return;
         if (property === "align" && item.type !== "text") return;
-        if (property === "textColor" && item.type === "text") return;
         if(formatKeys.includes(property))applyScopedFormat(item,property,value);else item[property] = value;
         syncTextFormatControls(item);
         const div = get("page").children[selectedIndex];
         if (div) renderTextContent(div, item);
         saveData();
     }
-    safeBind("noteTextColor", "input", e => updateTextStyle("textColor", e.target.value));
+    // The native picker can retain focus after opening; capture the target before it opens.
+    // Ignore late picker events if the selected note or text range has changed.
+    let textColorContext=null;
+    const rememberColorTarget=()=>{
+        if(document.activeElement===get('noteEditBox'))captureSizeSelection();
+        textColorContext={item:selectedTextItem(),range:sizeSelection};
+    };
+    safeBind('noteTextColor','pointerdown',rememberColorTarget);
+    safeBind('noteTextColor','focus',rememberColorTarget);
+    const changeTextColor=e=>{
+        const item=selectedTextItem();
+        if(!item || (textColorContext && (textColorContext.item!==item || textColorContext.range!==sizeSelection)))return;
+        const color=e.target.value.toLowerCase();
+        if(/^#[0-9a-f]{6}$/.test(color))updateTextStyle('textColor',color);
+    };
+    safeBind('noteTextColor','input',changeTextColor);
+    safeBind('noteTextColor','change',changeTextColor);
+    safeBind('applyTextColor','pointerdown',()=>{if(document.activeElement===get('noteEditBox'))captureSizeSelection();});
+    safeBind('applyTextColor','click',()=>updateTextStyle('textColor',get('noteTextColor').value.toLowerCase()));
     safeBind("fontFamily", "change", e => {
         if (Object.hasOwn(window.stickyFonts, e.target.value)) updateTextStyle("fontFamily", e.target.value);
     });
@@ -1139,7 +1161,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     safeBind("colorPicker", "input", (e) => {
-        if (selectedIndex !== null && pages[currentPage][selectedIndex].type !== "image") {
+        if (selectedIndex !== null && !["image","text"].includes(pages[currentPage][selectedIndex].type)) {
             pages[currentPage][selectedIndex].color = e.target.value;
             renderPage();
             saveData();

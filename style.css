@@ -533,3 +533,10 @@ html, body{
 #applyHighlight { flex:1; }
 #highlightStatus { font-size:11px; color:#555; font-weight:normal; overflow-wrap:anywhere; }
 @media (pointer:coarse), (any-pointer:coarse) { .highlightSwatches button,#highlightColor,#applyHighlight,#clearHighlight { min-height:44px; } }
+
+/* Text color is independent of note fill and supports selected ranges. */
+#noteBackgroundFields { display:grid; gap:6px; }
+#noteBackgroundFields[hidden] { display:none; }
+#textColorStatus { font-size:11px; font-weight:normal; color:#555; }
+#applyTextColor { min-height:34px; border:1px solid #aaa; border-radius:4px; background:#f3f3f3; color:#222; font:inherit; font-weight:normal; cursor:pointer; touch-action:manipulation; }
+@media (pointer:coarse), (any-pointer:coarse) { #applyTextColor { min-height:44px; } }
