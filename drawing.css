@@ -196,7 +196,7 @@
 
 #sticky-annotation-panel h2 {cursor:grab;touch-action:none;user-select:none}
 #sticky-annotation-panel h2:active {cursor:grabbing}
-@media (max-width:600px){.topBar .drawingActions button {font-size:12px;min-height:36px}}
+/* Drawing and Annotate inherit the shared board menu button dimensions on all screen sizes. */
 
 /* Keep the corner grip visible while the annotation tools scroll independently. */
 #sticky-annotation-panel {
