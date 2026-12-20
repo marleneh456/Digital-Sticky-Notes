@@ -16,6 +16,7 @@
         <h1>My Bulletin Board</h1>
         <button id="openBoardBtn">View Board</button>
         <button class="syncOpen" type="button">Device Sync</button>
+        <button class="storageOpen" type="button">Storage Manager</button>
     </div>
 </div>
 
@@ -52,6 +53,7 @@
             <!-- ✅ NEW DOWNLOAD BUTTON -->
             <button id="downloadBtn">Download Board</button>
             <div class="boardActions syncActions"><button class="syncOpen" type="button">Device Sync</button><button id="fitSyncBoard" type="button">Fit Board</button></div>
+            <div class="boardActions storageActions"><button class="storageOpen" type="button">Storage Manager</button></div>
         </div>
         
     </div>
@@ -216,15 +218,34 @@
     </div>
     <div id="syncConnected" hidden>
       <p id="syncAccount"></p>
-      <label class="syncCheck"><input id="syncAuto" type="checkbox" checked> Automatic sync while this page is open</label>
+      <label class="syncCheck"><input id="syncAuto" type="checkbox" checked> Automatic sync (15 seconds while open)</label>
       <div class="syncButtons"><button id="syncNow" type="button">Sync Now</button><button id="syncDisconnect" type="button">Disconnect</button></div>
+      <div class="syncButtons syncDirection"><button id="syncUpload" type="button">Upload This Device</button><button id="syncDownload" type="button">Download GitHub Copy</button></div>
     </div>
     <div id="syncConflict" hidden><strong>Choose which version to keep</strong><p>Both copies may have changed. Nothing has been overwritten. Download a backup first if needed.</p><div class="syncButtons"><button id="syncUseLocal" type="button">Keep this device</button><button id="syncUseRemote" type="button">Use GitHub copy</button></div></div>
+    <div class="syncButtons"><button id="syncBackup" type="button">Download Local Backup</button><button id="syncRestore" type="button">Restore Backup</button></div>
+    <progress id="syncProgress" aria-label="Synchronization operation in progress" hidden></progress>
     <p id="syncStatus" role="status" aria-live="polite">Not connected. Your boards are saved on this device.</p>
     <p id="syncLast"></p>
-    <div class="syncButtons"><button id="syncBackup" type="button">Download Local Backup</button><button id="syncRestore" type="button">Restore Backup</button></div>
+    <p id="syncSize" class="syncNote">Checking board size…</p>
+    <small>Back up both devices first. Use Upload This Device on the device with the correct boards, then Download GitHub Copy on the other device. Keep your private repository and existing token; reconnect after a reload. Automatic sync runs only while the website is open and visible. Updates are not merged when both devices edit independently.</small>
     <input id="syncRestoreFile" type="file" accept="application/json,.json" hidden>
     <details><summary>One-time setup instructions</summary><ol><li>Create a new <a href="https://github.com/new" target="_blank" rel="noopener noreferrer">private repository</a> named sticky-notes-data. Initialize it with a README; do not enable Pages.</li><li>Create a <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">fine-grained token</a>. Select only that private repository, set Contents to Read and write, and choose an expiration.</li><li>Enter the repository and token here on your first device. Connect and sync. On your other device, open this same website and connect to that same repository using a token with the same permissions.</li></ol><p>Internet is required for sync, not local editing. GitHub keeps commit history; do not make the data repository public. This is personal-use sync, not a multi-user collaborative editor.</p></details>
+</dialog>
+<dialog id="storageDialog" aria-labelledby="storageHeading">
+    <div class="syncHeader"><h2 id="storageHeading">Storage Manager</h2><button id="storageClose" type="button" aria-label="Close">×</button></div>
+    <p><strong>Board storage:</strong> Local storage + IndexedDB (uploaded images and GIFs).</p>
+    <p id="storageBoards">Checking saved boards…</p>
+    <p id="storageMedia"></p>
+    <p id="storageLocalStatus"></p>
+    <p id="storageQuota">Checking browser storage estimate…</p>
+    <progress id="storageUsageBar" max="1" value="0" aria-label="Estimated website storage usage" hidden></progress>
+    <p id="storagePersistent">Checking persistent storage…</p>
+    <p id="storageSyncLimit" class="syncNote"></p>
+    <div class="syncButtons"><button id="storageRefresh" type="button">Refresh usage</button><button id="storageProtect" type="button">Protect storage</button></div>
+    <div class="syncButtons"><button id="storageBackup" type="button">Download all boards</button><button id="storageRetry" type="button">Retry local save</button></div>
+    <p id="storageStatus" role="status" aria-live="polite"></p>
+    <small>Browser usage and quota are estimates for this entire website origin, which can include other GitHub Pages apps. Local storage for board text, styles and drawings has a separate browser limit. Protect storage requests browser protection; clearing browser data can still remove boards. Keep private backups. No data is deleted by this manager.</small>
 </dialog>
 <dialog id="drawing-dialog" class="drawing-dialog" aria-labelledby="drawing-title">
   <div class="drawing-header"><div><h2 id="drawing-title">Drawing Editor</h2><p>Create your own drawing or sticker.</p></div><button id="drawing-close" aria-label="Close drawing editor">✕</button></div>
