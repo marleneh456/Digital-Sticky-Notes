@@ -48,7 +48,7 @@ function storeSizes(item, sizes) {
     }
     if (runs.length) item.sizeRuns=runs; else delete item.sizeRuns;
 }
-const formatKeys=['bold','italic','strike','listStyle','highlight','textColor','fontFamily'];
+const formatKeys=['bold','italic','underline','strike','listStyle','indent','highlight','textColor','fontFamily'];
 function storeFormat(item,key,values) {
     const base=window.stickyFormatBase(item,key), runs=[];
     for(let i=0;i<values.length;) {
@@ -66,17 +66,28 @@ function paragraphRange(text,range) {
     const next=text.indexOf('\n',last);
     return {start,end:next===-1?text.length+1:next+1};
 }
+function changeParagraphIndent(item,start,end,delta){
+    const text=String(item.text??""),values=window.stickyExpandedFormat(item,"indent");
+    const range=paragraphRange(text,{start,end});
+    for(let pos=range.start;pos<range.end;){
+        const next=text.indexOf("\n",pos),stop=next===-1?text.length+1:next+1;
+        const level=Math.max(0,Math.min(8,(Number(values[stop-1])||0)+delta));
+        values.fill(level,pos,stop);
+        pos=stop;
+    }
+    storeFormat(item,"indent",values);
+}
 function formatScope(item,key) {
     const values=window.stickyExpandedFormat(item,key);
     let range=sizeSelection?.item===item?sizeSelection:null;
-    if(range&&key==='listStyle')range=paragraphRange(item.text,range);
+    if(range&&['listStyle','indent'].includes(key))range=paragraphRange(item.text,range);
     const slice=range?values.slice(range.start,range.end):values;
     return slice.length?slice:[window.stickyFormatBase(item,key)];
 }
 function applyScopedFormat(item,key,value) {
     let range=sizeSelection?.item===item?sizeSelection:null;
     if(range) {
-        if(key==='listStyle')range=paragraphRange(item.text,range);
+        if(['listStyle','indent'].includes(key))range=paragraphRange(item.text,range);
         const values=window.stickyExpandedFormat(item,key);
         values.fill(value,range.start,range.end);storeFormat(item,key,values);
     } else {
@@ -92,14 +103,14 @@ function syncSizeScope(refreshInput=true) {
     if (!item) return;
     if (active) {
         const sample=item.text.slice(range.start,range.end).replace(/\s+/g," ");
-        hint.textContent=`Selected text: “${sample.length>42?sample.slice(0,42)+"…":sample}” — size, text color, font family, text styles and highlighter apply here; lists apply to selected lines.`;
+        hint.textContent=`Selected text: “${sample.length>42?sample.slice(0,42)+"…":sample}” — size, text color, font family, text styles and highlighter apply here; lists and indentation apply to selected lines.`;
         if (refreshInput) {
             const sizes=expandedSizes(item).slice(range.start,range.end);
             const uniform=sizes.every(n=>n===sizes[0]);
             field.value=uniform?sizes[0]:""; field.placeholder=uniform?"":"Mixed";
         }
     } else {
-        hint.textContent="Select words to change their text color, font family, size, styles or highlighting. Lists apply to selected lines. With no selection, formatting applies to the whole text.";
+        hint.textContent="Select words to change their text color, font family, size, styles or highlighting. Lists and indentation apply to selected lines. With no selection, formatting applies to the whole text.";
         if (refreshInput) { field.value=baseTextSize(item); field.placeholder=""; }
     }
     syncTextFormatControls(item);
@@ -140,16 +151,16 @@ function replaceItemText(item, text, edit) {
             if(!item.formatRuns?.[key]?.length)continue;
             const values=window.stickyExpandedFormat(item,key);
             let v=(oldEnd>start?values[start]:values[start-1]??values[start])??window.stickyFormatBase(item,key);
-            if(key==='listStyle') {
+            if(['listStyle','indent'].includes(key)) {
                 const lineEnd=old.indexOf('\n',start);
                 v=values[lineEnd===-1?old.length:lineEnd];
             }
             updated[key]=values.slice(0,start).concat(Array(newEnd-start).fill(v),values.slice(oldEnd));
-            if(key==='listStyle') {
+            if(['listStyle','indent'].includes(key)) {
                 // A list is a paragraph attribute, including empty lines. Normalize after splits/merges.
                 let a=0;
                 for(let i=0;i<=text.length;i++)if(i===text.length||text[i]==='\n') {
-                    updated[key].fill(updated[key][i]??'none',a,i+1);a=i+1;
+                    updated[key].fill(updated[key][i]??window.stickyFormatBase(item,key),a,i+1);a=i+1;
                 }
             }
         }
@@ -176,6 +187,7 @@ menuToggle.onclick = () => {
 function saveData() {
     localStorage.setItem("stickyPages", JSON.stringify(pages));
     localStorage.setItem("boardZoom", zoomLevel);
+    if(typeof trackInkHistory === "function") trackInkHistory();
 }
 
 function getPos(e) {
@@ -193,6 +205,93 @@ function updateZoom() {
     }
 }
 
+// Attached images remain regular board images. Keeping their absolute board
+// coordinates preserves existing exports, storage, GIFs and device sync.
+function isSticky(item){return !!item && item.type!=="image" && item.type!=="text";}
+function isAttachableImage(item){return item?.type==="image" && !item.annotation;}
+function noteId(note){return note.noteId ||= (globalThis.crypto?.randomUUID?.() || "note-"+Date.now()+"-"+Math.random().toString(36).slice(2));}
+function attachedParent(board,item){return item?.attachedTo ? board.find(n=>isSticky(n)&&n.noteId===item.attachedTo) : null;}
+function attachedChildren(board,note){return isSticky(note)&&note.noteId ? board.filter(n=>isAttachableImage(n)&&n.attachedTo===note.noteId) : [];}
+function imageCenterInNote(image,note){
+    const cx=note.x+note.size/2,cy=note.y+note.size/2,a=-(note.rotation||0)*Math.PI/180;
+    const dx=image.x+image.width/2-cx,dy=image.y+image.height/2-cy;
+    return Math.abs(dx*Math.cos(a)-dy*Math.sin(a))<=note.size/2 && Math.abs(dx*Math.sin(a)+dy*Math.cos(a))<=note.size/2;
+}
+function stickyUnderImage(board,image){
+    for(let i=board.length-1;i>=0;i--)if(isSticky(board[i])&&imageCenterInNote(image,board[i]))return board[i];
+    return null;
+}
+function attachBoardImage(board,image,note){
+    if(!isAttachableImage(image))return false;
+    if(!note){const changed=!!image.attachedTo;delete image.attachedTo;delete image.lineAfter;return changed;}
+    if(attachedParent(board,image)===note)return false;
+    delete image.lineAfter;image.attachedTo=noteId(note);
+    const old=board.indexOf(image);if(old>=0)board.splice(old,1);
+    const siblings=attachedChildren(board,note);
+    const last=siblings.reduce((i,n)=>Math.max(i,board.indexOf(n)),board.indexOf(note));
+    board.splice(last+1,0,image);
+    return true;
+}
+function imageTransformSnapshot(board,note){
+    return {note:{x:note.x,y:note.y,size:note.size,rotation:note.rotation||0},children:attachedChildren(board,note).map(item=>({item,x:item.x,y:item.y,width:item.width,height:item.height,rotation:item.rotation||0}))};
+}
+function applyNoteImageTransform(board,note,snapshot,container=get("page")){
+    if(!snapshot.children.length)return;
+    const old=snapshot.note,scale=note.size/old.size,a=((note.rotation||0)-old.rotation)*Math.PI/180;
+    const c=Math.cos(a),sn=Math.sin(a),cx=note.x+note.size/2,cy=note.y+note.size/2;
+    for(const child of snapshot.children){
+        const n=child.item,dx=(child.x+child.width/2-old.x-old.size/2)*scale,dy=(child.y+child.height/2-old.y-old.size/2)*scale;
+        n.width=child.width*scale;n.height=child.height*scale;
+        n.x=cx+dx*c-dy*sn-n.width/2;n.y=cy+dx*sn+dy*c-n.height/2;
+        n.rotation=child.rotation+(note.rotation||0)-old.rotation;
+        const el=container?.children[board.indexOf(n)];
+        if(el){el.style.left=n.x+"px";el.style.top=n.y+"px";el.style.width=n.width+"px";el.style.height=n.height+"px";el.style.transform="rotate("+n.rotation+"deg)";const label=el.querySelector(".rotateLabel");if(label)label.textContent=((Math.round(n.rotation)%360+360)%360)+"°";}
+    }
+}
+function inlineNoteImages(board,note){return attachedChildren(board,note).filter(i=>Number.isInteger(i.lineAfter));}
+function syncNoteImageLayout(board,note,container=null){
+    const images=inlineNoteImages(board,note);
+    if(!images.length)return window.stickyTextLayout(note);
+    let layout=window.stickyNoteImageLayout(note,images);
+    // Expand the square only when necessary to fit all lines plus images.
+    for(let i=0;i<5&&layout.requiredSize>note.size;i++){
+        note.size=layout.requiredSize;layout=window.stickyNoteImageLayout(note,images);
+    }
+    const a=(note.rotation||0)*Math.PI/180,c=Math.cos(a),sn=Math.sin(a),cx=note.x+note.size/2,cy=note.y+note.size/2;
+    for(const slot of layout.imageSlots){
+        const item=slot.item,dx=slot.x+slot.width/2-note.size/2,dy=slot.y+slot.height/2-note.size/2;
+        item.width=slot.width;item.height=slot.height;item.x=cx+dx*c-dy*sn-slot.width/2;item.y=cy+dx*sn+dy*c-slot.height/2;
+        item.rotation=note.rotation||0;
+        const div=container?.children[board.indexOf(item)];
+        if(div){div.style.left=item.x+"px";div.style.top=item.y+"px";div.style.width=item.width+"px";div.style.height=item.height+"px";div.style.transform="rotate("+item.rotation+"deg)";}
+    }
+    const el=container?.children[board.indexOf(note)];
+    if(el){el.style.width=note.size+"px";el.style.height=note.size+"px";}
+    return layout;
+}
+function fillImageLineSelector(select,note,chosen,allowFree=false){
+    const lines=String(note.text??"").split("\n");
+    select.replaceChildren();
+    if(allowFree)select.add(new Option("Free placement","free"));
+    select.add(new Option("Before line 1","0"));
+    lines.forEach((text,i)=>select.add(new Option("After line "+(i+1)+(text.trim()?" — "+text.trim().slice(0,45):" (blank)"),String(i+1))));
+    select.value=chosen==="free"&&allowFree?"free":String(Math.max(0,Math.min(lines.length,Number.isInteger(chosen)?chosen:lines.length)));
+}
+function reorderBoardLayer(board,item,front){
+    const parent=attachedParent(board,item);
+    if(parent){
+        board.splice(board.indexOf(item),1);
+        const siblings=attachedChildren(board,parent);
+        const pos=front?siblings.reduce((n,s)=>Math.max(n,board.indexOf(s)),board.indexOf(parent)):board.indexOf(parent);
+        board.splice(pos+1,0,item);
+    }else{
+        const group=[item,...attachedChildren(board,item)];
+        for(const n of group)board.splice(board.indexOf(n),1);
+        if(front)board.push(...group);else board.unshift(...group);
+    }
+    return board.indexOf(item);
+}
+
 // 3. RENDERING
 function renderPage() {
     const container = get("page");
@@ -203,12 +302,15 @@ function renderPage() {
     const num = get("pageNumber");
     if (num) num.textContent = `Board ${currentPage + 1} / ${pages.length}`;
 
-    pages[currentPage].forEach((note, idx) => {
+    const board=pages[currentPage];
+    for(const note of board)if(isSticky(note)&&inlineNoteImages(board,note).length)syncNoteImageLayout(board,note);
+    board.forEach((note, idx) => {
         const div = document.createElement("div");
         const isImage = note.type === "image";
         const isText = note.type === "text";
         const rectangular = isImage || isText;
         div.className = isImage ? "noteItem boardImage" : isText ? "noteItem boardText" : "noteItem";
+        if (note.annotation) div.classList.add("boardAnnotation");
         if (selectedIndex === idx) div.classList.add("selected");
 
         div.style.cssText = `
@@ -264,7 +366,10 @@ function renderPage() {
         if(dBtn) {
             dBtn.onclick = (e) => {
                 e.stopPropagation();
-                const [removed] = pages[currentPage].splice(idx, 1);
+                const board=pages[currentPage];
+                const [removed] = board.splice(idx, 1);
+                // Deleting a sticky note keeps its pictures on the board.
+                for(const image of attachedChildren(board,removed)){delete image.attachedTo;delete image.lineAfter;}
                 clearBoardSelection();
                 if (removed.type === "image") removeUnusedGif(removed.source);
                 renderPage();
@@ -278,6 +383,7 @@ function renderPage() {
     if (la) la.classList.toggle("disabled", currentPage === 0);
     if (ra) ra.classList.toggle("disabled", currentPage === pages.length - 1);
 
+    if(typeof renderInkOverlay === "function") renderInkOverlay();
     updateZoom();
 }
 
@@ -292,7 +398,17 @@ function selectNote(idx) {
         const item = pages[currentPage][idx];
         const isImage = item.type === "image";
         const isText = item.type === "text";
-        get("editPanelTitle").textContent = isImage ? "Edit Image" : isText ? "Edit Text Box" : "Edit Note";
+        get("edit-drawing").hidden = !item.drawing;
+        get("addImageToNoteBtn").hidden=!isSticky(item);
+        get("noteImageLineControls").hidden=!isSticky(item);
+        if(isSticky(item))fillImageLineSelector(get("noteImageLine"),item,undefined);
+        get("imagePlacementControls").hidden=!isAttachableImage(item);
+        const attached=!!attachedParent(pages[currentPage],item);
+        get("imagePlacementStatus").textContent=attached?"Attached to sticky note":"Free on board";
+        get("detachImageBtn").hidden=!attached;
+        get("attachedImageLineControls").hidden=!attached;
+        if(attached)fillImageLineSelector(get("attachedImageLine"),attachedParent(pages[currentPage],item),Number.isInteger(item.lineAfter)?item.lineAfter:"free",true);
+        get("editPanelTitle").textContent = item.annotation ? "Edit Annotation" : item.drawing ? "Edit Drawing" : isImage ? "Edit Image" : isText ? "Edit Text Box" : "Edit Note";
         get("noteFields").hidden = isImage;
         get("textFields").hidden = !isText;
         get("fontFields").hidden = isImage;
@@ -317,62 +433,55 @@ function selectNote(idx) {
         }
         resetSizeSelection();
         if(!isImage && !isText && picker) picker.value = item.color || "#fff740";
+        if(typeof annotating !== "undefined" && annotating){panel.style.display="none";updateInkControls();}
     }
 }
 
 function setupDrag(div, idx) {
-    const page = get("page"); // Get the page element to calculate bounds
-
-    div.addEventListener("pointerdown", (e) => {
-        // Prevent dragging if clicking a button or handle
-        if (e.target.tagName === "BUTTON" || e.target.className.includes("Handle")) return;
-        
+    const page=get("page");
+    div.addEventListener("pointerdown", e=>{
+        if(!e.isPrimary||e.button!==0||e.target.tagName==="BUTTON"||String(e.target.className).includes("Handle"))return;
         e.stopPropagation();
-        selectNote(idx); // Matches your existing selection logic
-        div.style.zIndex = 1000; // Bring to front while dragging
-        
-        let pageRect = page.getBoundingClientRect();
-        
-        // Calculate offset based on where the mouse grabbed the note
-        let offsetX = (e.clientX - pageRect.left) / zoomLevel - pages[currentPage][idx].x;
-        let offsetY = (e.clientY - pageRect.top) / zoomLevel - pages[currentPage][idx].y;
-        
+        selectNote(idx);
+        const board=pages[currentPage],item=board[idx],startX=item.x,startY=item.y;
+        const snapshot=imageTransformSnapshot(board,item),r=page.getBoundingClientRect();
+        const group=[div,...snapshot.children.map(c=>page.children[board.indexOf(c.item)]).filter(Boolean)];
+        group.forEach(el=>el.style.zIndex=1000);
+        let moved=false,oldLine=item.lineAfter,wasInline=Number.isInteger(oldLine);
         div.setPointerCapture(e.pointerId);
-
-        const moveDrag = (me) => {
-            let nx = (me.clientX - pageRect.left) / zoomLevel - offsetX;
-            let ny = (me.clientY - pageRect.top) / zoomLevel - offsetY;
-
-            // --- REFINED BARRIER LOGIC ---
-            const topBar = document.querySelector('.topBar');
-            const TOP_BAR_HEIGHT = topBar ? topBar.offsetHeight : 70;
-            
-            // Calculate where the "safe zone" starts relative to internal zoomed coordinates
-            let barrierY = (TOP_BAR_HEIGHT - pageRect.top) / zoomLevel;
-
-            if (ny < barrierY) {
-                ny = barrierY; 
+        const move=ev=>{
+            if(ev.pointerId!==e.pointerId)return;
+            const dx=(ev.clientX-e.clientX)/zoomLevel,dy=(ev.clientY-e.clientY)/zoomLevel;
+            if(!moved&&Math.hypot(dx,dy)<3)return;
+            moved=true;if(wasInline)delete item.lineAfter;
+            const w=isSticky(item)?item.size:item.width,h=isSticky(item)?item.size:item.height;
+            // The menu is an overlay rather than a barrier. Keep at least a small
+            // portion visible so any object can be retrieved from a board edge.
+            const margin=Math.min(18,w,h);
+            item.x=Math.max(margin-w,Math.min(page.clientWidth-margin,startX+dx));
+            item.y=Math.max(margin-h,Math.min(page.clientHeight-margin,startY+dy));
+            div.style.left=item.x+"px";div.style.top=item.y+"px";
+            applyNoteImageTransform(board,item,snapshot,page);
+        };
+        const stop=ev=>{
+            if(ev.pointerId!==e.pointerId)return;
+            div.removeEventListener("pointermove",move);
+            div.removeEventListener("pointerup",stop);div.removeEventListener("pointercancel",stop);div.removeEventListener("lostpointercapture",stop);
+            if(div.hasPointerCapture(e.pointerId))div.releasePointerCapture(e.pointerId);
+            group.forEach(el=>el.style.zIndex="");
+            if(moved&&wasInline&&ev.type!=="pointerup"){
+                item.lineAfter=oldLine;renderPage();selectNote(selectedIndex);
             }
-            // -----------------------------
-
-            div.style.left = nx + "px"; 
-            div.style.top = ny + "px";
-            pages[currentPage][idx].x = nx; 
-            pages[currentPage][idx].y = ny;
+            if(moved&&ev.type==="pointerup"&&isAttachableImage(item)){
+                const target=stickyUnderImage(board,item);
+                if(attachBoardImage(board,item,target)||wasInline){
+                    selectedIndex=board.indexOf(item);renderPage();selectNote(selectedIndex);
+                }
+            }
+            saveData();
         };
-
-        const endDrag = (me) => { 
-            div.style.zIndex = ""; 
-            if (div.hasPointerCapture(me.pointerId)) div.releasePointerCapture(me.pointerId);
-            div.removeEventListener("pointermove", moveDrag);
-            div.removeEventListener("pointerup", endDrag);
-            div.removeEventListener("pointercancel", endDrag);
-            saveData(); 
-        };
-
-        div.addEventListener("pointermove", moveDrag);
-        div.addEventListener("pointerup", endDrag, {once:true});
-        div.addEventListener("pointercancel", endDrag, {once:true});
+        div.addEventListener("pointermove",move);
+        for(const type of ["pointerup","pointercancel","lostpointercapture"])div.addEventListener(type,stop);
     });
 }
 
@@ -389,7 +498,7 @@ function setupImageResize(div, idx) {
             if (ev.pointerId !== e.pointerId) return;
             const dx = (ev.clientX - startX) / zoomLevel, dy = (ev.clientY - startY) / zoomLevel;
             const x = dx * Math.cos(angle) + dy * Math.sin(angle), y = -dx * Math.sin(angle) + dy * Math.cos(angle);
-            const scale = Math.max(30 / Math.max(w,h), Math.min(4000 / Math.max(w,h), 1 + (x*w + y*h)/(w*w+h*h)));
+            const scale = Math.max((item.annotation?2:30) / Math.max(w,h), Math.min(4000 / Math.max(w,h), 1 + (x*w + y*h)/(w*w+h*h)));
             item.width = w * scale; item.height = h * scale;
             div.style.width = item.width + "px"; div.style.height = item.height + "px";
         };
@@ -398,6 +507,7 @@ function setupImageResize(div, idx) {
             handle.removeEventListener("pointermove", move);
             for (const type of ["pointerup","pointercancel","lostpointercapture"]) handle.removeEventListener(type, stop);
             if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
+            if(Number.isInteger(item.lineAfter)&&attachedParent(pages[currentPage],item)){renderPage();selectNote(selectedIndex);}
             saveData();
         };
         handle.addEventListener("pointermove", move);
@@ -411,7 +521,7 @@ function syncTextFormatControls(item) {
         const all=values.every(v=>v===target), some=values.some(v=>v===target);
         get(id).setAttribute('aria-pressed',all?'true':some?'mixed':'false');
     };
-    for(const [id,key] of [['textBold','bold'],['textItalic','italic'],['textStrike','strike']])pressed(id,formatScope(item,key),true);
+    for(const [id,key] of [['textBold','bold'],['textItalic','italic'],['textUnderline','underline'],['textStrike','strike']])pressed(id,formatScope(item,key),true);
     const colorValues=formatScope(item,'textColor');
     const uniformColor=colorValues.every(v=>v===colorValues[0]);
     get('noteTextColor').value=colorValues[0];
@@ -434,7 +544,7 @@ function syncTextFormatControls(item) {
 
 function renderTextContent(div, item) {
     const content = div.querySelector(".noteContent");
-    const layout = window.stickyTextLayout(item);
+    const layout = isSticky(item) ? syncNoteImageLayout(pages[currentPage],item,get("page")) : window.stickyTextLayout(item);
     if (layout.mixed) {
         content.style.font=layout.font;
         content.style.color=layout.color;
@@ -445,6 +555,7 @@ function renderTextContent(div, item) {
             const row=document.createElement("div");
             row.className="boardTextLine mixedSizeLine";
             row.style.height=line.height+"px";
+            if(line.imageGap)return row;
             const add=(seg,x,marker=false)=>{
                 const span=document.createElement("span");
                 if(marker) span.className="boardListMarker";
@@ -455,10 +566,10 @@ function renderTextContent(div, item) {
                 span.style.top=(line.baseline-seg.ascent)+"px";
                 span.style.lineHeight=(seg.ascent+seg.descent)+"px";
                 if(seg.highlight&&!marker) {span.style.backgroundColor=seg.highlight;span.style.width=seg.width+'px';}
-                if(seg.strike&&!marker) span.style.textDecoration="line-through";
+                if(!marker) span.style.textDecoration=[seg.strike?'line-through':'',seg.underline?'underline':''].filter(Boolean).join(' ')||'none';
                 row.append(span);
             };
-            if(line.marker) add(line.marker,0,true);
+            if(line.marker) add(line.marker,line.markerX||0,true);
             let x=line.x;
             for(const seg of line.segments) {add(seg,x);x+=seg.width;}
             return row;
@@ -473,7 +584,8 @@ function renderTextContent(div, item) {
     content.replaceChildren(...layout.rows.map(line => {
         const row = document.createElement("div");
         row.className = "boardTextLine";
-        row.style.height = layout.lineHeight + "px";
+        row.style.height = (line.imageGap?line.height:layout.lineHeight) + "px";
+        if(line.imageGap)return row;
         if (layout.list) {
             row.style.display = "flex";
             row.style.textAlign = "left";
@@ -525,12 +637,14 @@ function setupResize(div, idx) {
     if(!h) return;
     const start = (e) => {
         e.preventDefault(); e.stopPropagation();
+        const board=pages[currentPage],item=board[idx],snapshot=imageTransformSnapshot(board,item);
         const move = (me) => {
             const mp = getPos(me);
             const rect = div.getBoundingClientRect();
             const ns = Math.max(60, (mp.x - rect.left) / zoomLevel);
             div.style.width = div.style.height = ns + "px";
-            pages[currentPage][idx].size = ns;
+            item.size = ns;
+            applyNoteImageTransform(board,item,snapshot);
             renderTextContent(div, pages[currentPage][idx]);
         };
         const stop = () => {
@@ -553,6 +667,7 @@ function setupRotate(div, idx) {
     if(!h) return;
     const start = (e) => {
         e.preventDefault(); e.stopPropagation();
+        const board=pages[currentPage],item=board[idx],snapshot=imageTransformSnapshot(board,item);
         const move = (me) => {
             const mp = getPos(me);
             const r = div.getBoundingClientRect();
@@ -560,7 +675,8 @@ function setupRotate(div, idx) {
             const cy = r.top + r.height / 2;
             const ang = Math.atan2(mp.y - cy, mp.x - cx) * 180 / Math.PI + 90;
             div.style.transform = `rotate(${ang}deg)`;
-            pages[currentPage][idx].rotation = ang;
+            item.rotation = ang;
+            applyNoteImageTransform(board,item,snapshot);
             let d = Math.round(ang % 360);
             if(l) l.innerText = (d < 0 ? d + 360 : d) + "°";
         };
@@ -922,12 +1038,29 @@ function inspectImage(file) {
 }
 function setupBoardImageUpload() {
     const input = get("boardImageFile"), button = get("addImageBtn");
-    button.addEventListener("click", () => input.click());
+    let uploadNote=null,uploadLine=null;
+    const noteButton=get("addImageToNoteBtn");
+    button.addEventListener("click", () => {uploadNote=null;uploadLine=null;input.click();});
+    noteButton.addEventListener("click", () => {
+        const note=pages[currentPage][selectedIndex];if(!isSticky(note)||button.disabled)return;
+        uploadNote=note;uploadLine=Number(get("noteImageLine").value);input.click();
+    });
+    get("detachImageBtn").addEventListener("click",()=>{
+        const board=pages[currentPage],item=board[selectedIndex];
+        if(!isAttachableImage(item))return;
+        delete item.attachedTo;delete item.lineAfter;renderPage();saveData();selectNote(selectedIndex);
+    });
+    get("attachedImageLine").addEventListener("change",e=>{
+        const board=pages[currentPage],item=board[selectedIndex],parent=attachedParent(board,item);
+        if(!parent)return;
+        if(e.target.value==="free")delete item.lineAfter;else item.lineAfter=Number(e.target.value);
+        renderPage();saveData();selectNote(selectedIndex);
+    });
     input.addEventListener("change", async () => {
         const files = [...input.files]; input.value = "";
         if (!files.length || button.disabled) return;
-        const target = pages[currentPage];
-        button.disabled = true;
+        const target = pages[currentPage],parent=target.includes(uploadNote)?uploadNote:null,line=uploadLine;
+        uploadNote=null;uploadLine=null;button.disabled = true;noteButton.disabled=true;
         let added = 0, errors = [];
         for (const original of files) {
             let key, item;
@@ -943,12 +1076,23 @@ function setupBoardImageUpload() {
                 const page = get("page"), fit = Math.min(1, 280/dimensions.width, 280/dimensions.height, Math.max(40,page.clientWidth-40)/dimensions.width, Math.max(40,page.clientHeight-80)/dimensions.height);
                 item = {type:"image", source:key, isGif, name:original.name, width:dimensions.width*fit, height:dimensions.height*fit, x:Math.max(0,Math.min(100+added*18,page.clientWidth-dimensions.width*fit)), y:Math.max(0,Math.min(160+added*18,page.clientHeight-dimensions.height*fit)), rotation:0};
                 target.push(item);
-                try { saveData(); } catch(e) { target.pop(); throw new Error("Browser storage is full or unavailable."); }
+                if(parent&&target.includes(parent)){
+                    const fitInside=Math.min(1,parent.size*.58/item.width,parent.size*.58/item.height);
+                    item.width*=fitInside;item.height*=fitInside;
+                    const a=(parent.rotation||0)*Math.PI/180;
+                    const offset=Math.min(parent.size*.12,added*6);
+                    item.x=parent.x+parent.size/2+offset*Math.cos(a)-offset*Math.sin(a)-item.width/2;
+                    item.y=parent.y+parent.size/2+offset*Math.sin(a)+offset*Math.cos(a)-item.height/2;
+                    item.rotation=parent.rotation||0;
+                    attachBoardImage(target,item,parent);
+                    if(Number.isInteger(line)){item.lineAfter=line;syncNoteImageLayout(target,parent);}
+                }
+                try { saveData(); } catch(e) { target.splice(target.indexOf(item),1); throw new Error("Browser storage is full or unavailable."); }
                 added++;
-                if (pages[currentPage] === target) { selectedIndex=target.length-1; renderPage(); selectNote(selectedIndex); }
+                if (pages[currentPage] === target) { selectedIndex=target.indexOf(item); renderPage(); selectNote(selectedIndex); }
             } catch(e) { if (key) removeUnusedGif(key); errors.push(original.name + ": " + e.message); }
         }
-        button.disabled = false;
+        button.disabled = false;noteButton.disabled=false;
         showExportStatus(errors.length ? errors.join(" • ") : added ? `${added === 1 ? "Image" : added+" images"} added and saved.` : "");
         exportStatusTimer = setTimeout(()=>showExportStatus(""),7000);
     });
@@ -975,6 +1119,7 @@ document.addEventListener("DOMContentLoaded", () => {
     };
 
     safeBind("addPageBtn", clickEvent, () => {
+        if(typeof annotating !== "undefined" && annotating)setAnnotating(false);
         clearBoardSelection();
         pages.push([]);
         boardWallpapers.push("white");
@@ -986,6 +1131,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     safeBind("deletePageBtn", clickEvent, () => {
         if (pages.length > 1) {
+            if(typeof annotating !== "undefined" && annotating)setAnnotating(false);
             clearBoardSelection();
             const [removedItems] = pages.splice(currentPage, 1);
             for (const item of removedItems) if (item.type === "image") removeUnusedGif(item.source);
@@ -1001,6 +1147,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     safeBind("backBtn", clickEvent, () => {
+        if(typeof annotating !== "undefined" && annotating)setAnnotating(false);
         setWallpaperMenu(false);
         const container = get("boardContainer");
         const cover = get("coverScreen");
@@ -1110,7 +1257,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     document.addEventListener("selectionchange",()=>{if(document.activeElement===noteBox) captureSizeSelection();});
     noteBox.addEventListener("blur",captureSizeSelection);
-    for(const id of ['textSize','textBold','textItalic','textStrike','bulletList','numberList','highlightColor','applyHighlight','clearHighlight']) {
+    for(const id of ['textSize','textBold','textItalic','textUnderline','textStrike','indentMore','indentLess','bulletList','numberList','highlightColor','applyHighlight','clearHighlight']) {
         safeBind(id,'pointerdown',()=>{if(document.activeElement===noteBox)captureSizeSelection();});
     }
     for(const button of document.querySelectorAll('[data-highlight]')) {
@@ -1132,7 +1279,7 @@ document.addEventListener("DOMContentLoaded", () => {
     safeBind("textSize", "input", e => setTextSize(e, false));
     safeBind("textSize", "change", e => setTextSize(e, true));
     safeBind("textAlign", "change", e => updateTextStyle("align", e.target.value));
-    for (const [id, property] of [["textBold", "bold"], ["textItalic", "italic"], ["textStrike", "strike"]]) {
+    for (const [id, property] of [["textBold", "bold"], ["textItalic", "italic"], ["textUnderline","underline"], ["textStrike", "strike"]]) {
         safeBind(id, "click", () => {
             const item = pages[currentPage][selectedIndex];
             if (!item || item.type === "image") return;
@@ -1140,6 +1287,28 @@ document.addEventListener("DOMContentLoaded", () => {
             updateTextStyle(property, !active);
         });
     }
+    function indentCurrentLines(delta){
+        const item=selectedTextItem();
+        if(!item)return;
+        const start=noteBox.selectionStart,end=noteBox.selectionEnd;
+        changeParagraphIndent(item,start,end,delta);
+        const div=get("page").children[selectedIndex];
+        if(div)renderTextContent(div,item);
+        syncTextFormatControls(item);saveData();
+        noteBox.focus();noteBox.setSelectionRange(start,end);
+    }
+    safeBind("indentMore","click",()=>indentCurrentLines(1));
+    safeBind("indentLess","click",()=>indentCurrentLines(-1));
+    noteBox.addEventListener("keydown",e=>{
+        if(e.isComposing)return;
+        if(e.key==="Tab"&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
+            e.preventDefault();indentCurrentLines(e.shiftKey?-1:1);
+        }else if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==="u"){
+            e.preventDefault();captureSizeSelection();
+            const item=selectedTextItem();
+            if(item)updateTextStyle("underline",!formatScope(item,"underline").every(v=>v===true));
+        }
+    });
     for (const [id, style] of [["bulletList", "bullet"], ["numberList", "number"]]) {
         safeBind(id, "click", () => {
             const item = pages[currentPage][selectedIndex];
@@ -1150,11 +1319,11 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     safeBind("leftArrow", clickEvent, () => {
-        if (currentPage > 0) { clearBoardSelection(); currentPage--; renderPage(); }
+        if (currentPage > 0) { if(typeof annotating !== "undefined" && annotating)setAnnotating(false); clearBoardSelection(); currentPage--; renderPage(); }
     });
 
     safeBind("rightArrow", clickEvent, () => {
-        if (currentPage < pages.length - 1) { clearBoardSelection(); currentPage++; renderPage(); }
+        if (currentPage < pages.length - 1) { if(typeof annotating !== "undefined" && annotating)setAnnotating(false); clearBoardSelection(); currentPage++; renderPage(); }
     });
 
     safeBind("zoomInBtn", "click", () => { zoomLevel = Math.min(zoomLevel + 0.1, 3); updateZoom(); });
@@ -1164,6 +1333,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (selectedIndex !== null && pages[currentPage][selectedIndex].type !== "image") {
             const item=pages[currentPage][selectedIndex];
             replaceItemText(item,e.target.value,pendingTextEdit);
+            if(isSticky(item))fillImageLineSelector(get("noteImageLine"),item,Number(get("noteImageLine").value));
             pendingTextEdit=null;
             sizeSelection=null;
             const div=get("page").children[selectedIndex];
@@ -1223,18 +1393,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
 // --- LAYER PANEL TOUCH & CLICK SUPPORT ---
 const layerActions = {
-    front: () => {
-        const arr = pages[currentPage];
-        const note = arr.splice(selectedIndex, 1)[0];
-        arr.push(note);
-        selectedIndex = arr.length - 1;
-    },
-    back: () => {
-        const arr = pages[currentPage];
-        const note = arr.splice(selectedIndex, 1)[0];
-        arr.unshift(note);
-        selectedIndex = 0;
-    }   
+    front: () => {const board=pages[currentPage];selectedIndex=reorderBoardLayer(board,board[selectedIndex],true);},
+    back: () => {const board=pages[currentPage];selectedIndex=reorderBoardLayer(board,board[selectedIndex],false);}
 };
 
 const bindLayerBtn = (id, actionKey) => {

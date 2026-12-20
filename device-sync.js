@@ -173,7 +173,7 @@
     function fitBoard(){
         fitActive=true;const p=el('page'), w=window.innerWidth,h=window.innerHeight;let right=w,bottom=h;
         for(const n of pages[currentPage]||[]){const a=n.width||n.size||150,b=n.height||n.size||150,angle=(n.rotation||0)*Math.PI/180;right=Math.max(right,n.x+a/2+(Math.abs(Math.cos(angle))*a+Math.abs(Math.sin(angle))*b)/2+24);bottom=Math.max(bottom,n.y+b/2+(Math.abs(Math.sin(angle))*a+Math.abs(Math.cos(angle))*b)/2+24);}
-        p.style.width=Math.ceil(right)+'px';p.style.height=Math.ceil(bottom)+'px';zoomLevel=Math.min(1,w/right,h/bottom);updateZoom();
+        p.style.width=Math.ceil(right)+'px';p.style.height=Math.ceil(bottom)+'px';zoomLevel=Math.min(1,w/right,h/bottom);updateZoom();if(typeof annotating!=="undefined"&&annotating)renderPage();
     }
     document.addEventListener('DOMContentLoaded',()=>{
         try{el('syncRepo').value=localStorage.getItem(PREFIX+'repo')||'';}catch{}

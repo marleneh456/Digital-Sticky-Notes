@@ -567,3 +567,16 @@ html, body{
 #syncDialog li { margin: 8px 0; }
 #syncDialog a { color: #315fa2; }
 #syncDialog .syncButtons #syncBackup { width: auto; margin-top: 0; }
+
+#addImageToNoteBtn,#detachImageBtn{width:100%;padding:10px 5px;margin:6px 0;border:1px solid #b8c6df;border-radius:6px;background:#e7effc;color:#294c83;font:600 13px Arial,sans-serif;cursor:pointer;touch-action:manipulation}
+#addImageToNoteBtn[hidden],#detachImageBtn[hidden],#imagePlacementControls[hidden]{display:none}
+#imagePlacementControls{display:grid;gap:6px;margin:8px 0 12px;color:#35476a}
+#imagePlacementControls small{font-weight:normal;line-height:1.4;color:#666}
+
+#noteImageLineControls,#attachedImageLineControls{display:grid;gap:5px;margin:8px 0;color:#35476a}
+#noteImageLineControls[hidden],#attachedImageLineControls[hidden]{display:none}
+#noteImageLine,#attachedImageLine{width:100%;max-width:100%;min-width:0;padding:8px 5px;background:white;border:1px solid #aebcd0;border-radius:5px;color:#26364d;font:14px Arial,sans-serif;min-height:36px}
+@media(pointer:coarse){#noteImageLine,#attachedImageLine{font-size:16px;min-height:44px}}
+
+.indentButtons button{font-size:13px;font-weight:600;white-space:normal;padding:5px 2px}
+.indentHint{color:#666;font-size:11px;font-weight:normal;line-height:1.35}

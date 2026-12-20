@@ -1,0 +1,25 @@
+DIGITAL STICKY NOTES — DRAWING TOOLS
+Open index.html or deploy the contents of this folder to the existing GitHub Pages repository.
+The original storage keys and board format remain compatible. Existing boards on the same website origin should continue to load.
+
+Drawing Editor: Open the board menu, then Drawing Editor. Choose a pen, shape, fill bucket or eraser. Select / Move lets you reposition, rotate, resize and delete individual drawing objects. Download PNG saves transparent artwork. Add drawing places it on the current board. Select it and use Edit drawing to reopen the editable layers.
+
+Annotate: Open the board menu and select Annotate. Draw directly over notes or the background. Choose Move to select an annotation, then move, resize or rotate it. Eraser removes whole annotation objects. Undo, Redo and Clear board annotations apply only to annotations. Drag the Annotate heading to reposition the tools. Drag the bottom-right corner grip to resize the panel; the tools scroll when the panel is smaller. The grip also supports arrow keys. Select Done annotating to return to normal board editing.
+
+Drawings and annotations are stored as image objects; transparent artwork is included in board PNG/GIF downloads. Editor drawings also store editable layers. Existing Device Sync carries these objects with the other board data. Large drawings may use additional browser storage. Back up existing boards before replacing deployed files.
+
+Images inside and outside notes
+- Use the board menu's Add Image to upload a free image anywhere on the board.
+- Select a sticky note and choose Add Image to Note to insert a fitting image attached to it.
+- Drag an image so its center is over a sticky note to attach it. Drag it away from the note or use Detach from Note to place it freely.
+- Attached images move, resize and rotate with the note, but remain independently editable. Bring Front / Send Back preserves the note and attached image group. Deleting a note leaves its images on the board.
+
+Insert images at a specific line
+- Select a sticky note. In its Edit Note panel, choose Insert image at: Before line 1 or After line 1, 2, etc. The descriptions follow the lines you typed (not automatically wrapped visual rows).
+- Click Add Image to Note. The image occupies its own space between text lines, and the note grows if more room is needed.
+- To change placement later, select the image and choose Image position in the editor. Choose Free placement to move it independently within the note, or Detach from Note to free it from the note entirely. Dragging a line-positioned image also converts it to free placement.
+
+Underline and indentation
+- Underline (U) formats selected text, or all text when nothing is selected. Ctrl+U (Cmd+U on Mac) toggles underlining while editing.
+- Indent and Outdent change the current typed line or all selected lines, without inserting spaces into the text. Tab increases indentation; Shift+Tab decreases it. On touch devices, use the two buttons.
+- Formatting appears on the board and is retained when saving, syncing, and exporting. The plain-text editor preserves the original characters.

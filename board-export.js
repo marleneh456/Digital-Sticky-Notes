@@ -49,13 +49,13 @@
     const textMeasure = canvasOf(1,1).getContext('2d');
     // Character ranges for text styles; paragraph ranges for lists (including the end sentinel).
     const validHighlight = value => typeof value==='string' && /^#[0-9a-f]{6}$/i.test(value);
-    const formatBase = (n,key) => key==='fontFamily' ? (Object.hasOwn(fonts,n.fontFamily)?n.fontFamily:'Arial') : key==='textColor' ? (validHighlight(n.type==='text'?n.color:n.textColor)?(n.type==='text'?n.color:n.textColor).toLowerCase():'#000000') : key==='highlight' ? (validHighlight(n.highlight)?n.highlight.toLowerCase():'') : key==='listStyle' ? (['bullet','number'].includes(n.listStyle)?n.listStyle:'none') : key==='bold' ? (n.bold ?? n.type!=='text') : !!n[key];
+    const formatBase = (n,key) => key==='fontFamily' ? (Object.hasOwn(fonts,n.fontFamily)?n.fontFamily:'Arial') : key==='textColor' ? (validHighlight(n.type==='text'?n.color:n.textColor)?(n.type==='text'?n.color:n.textColor).toLowerCase():'#000000') : key==='highlight' ? (validHighlight(n.highlight)?n.highlight.toLowerCase():'') : key==='listStyle' ? (['bullet','number'].includes(n.listStyle)?n.listStyle:'none') : key==='indent' ? Math.max(0,Math.min(8,Math.floor(Number(n.indent)||0))) : key==='bold' ? (n.bold ?? n.type!=='text') : !!n[key];
     function expandedFormat(n,key) {
-        const len=String(n.text??'').length+(key==='listStyle'?1:0);
+        const len=String(n.text??'').length+(['listStyle','indent'].includes(key)?1:0);
         const values=Array(len).fill(formatBase(n,key));
         for(const r of n.formatRuns?.[key]||[]) {
             if(!Number.isInteger(r.start)||!Number.isInteger(r.end)||r.start<0||r.end<=r.start)continue;
-            if(key==='fontFamily'?!Object.hasOwn(fonts,r.value):key==='textColor'?!validHighlight(r.value):key==='highlight'?(r.value!==''&&!validHighlight(r.value)):key==='listStyle'?!['none','bullet','number'].includes(r.value):typeof r.value!=='boolean')continue;
+            if(key==='fontFamily'?!Object.hasOwn(fonts,r.value):key==='textColor'?!validHighlight(r.value):key==='highlight'?(r.value!==''&&!validHighlight(r.value)):key==='listStyle'?!['none','bullet','number'].includes(r.value):key==='indent'?(!Number.isInteger(r.value)||r.value<0||r.value>8):typeof r.value!=='boolean')continue;
             values.fill(['highlight','textColor'].includes(key)?r.value.toLowerCase():r.value,Math.min(len,r.start),Math.min(len,r.end));
         }
         return values;
@@ -74,12 +74,12 @@
             if(!Number.isInteger(r.start)||!Number.isInteger(r.end)||!Number.isFinite(r.size))continue;
             sizes.fill(Math.max(8,Math.min(144,r.size)),Math.max(0,r.start),Math.min(sizes.length,r.end));
         }
-        const bold=expandedFormat(n,'bold'), italic=expandedFormat(n,'italic'), strike=expandedFormat(n,'strike'), lists=expandedFormat(n,'listStyle'), highlights=expandedFormat(n,'highlight'), colors=expandedFormat(n,'textColor'), families=expandedFormat(n,'fontFamily');
+        const bold=expandedFormat(n,'bold'), italic=expandedFormat(n,'italic'), strike=expandedFormat(n,'strike'), lists=expandedFormat(n,'listStyle'), highlights=expandedFormat(n,'highlight'), colors=expandedFormat(n,'textColor'), families=expandedFormat(n,'fontFamily'),underlines=expandedFormat(n,'underline'),indents=expandedFormat(n,'indent');
         const list=lists.some(v=>v!=='none');
-        const makeSeg=(text,z,b=formatBase(n,'bold'),i=formatBase(n,'italic'),st=formatBase(n,'strike'),highlight='',color=formatBase(n,'textColor'),f=formatBase(n,'fontFamily'))=>{
+        const makeSeg=(text,z,b=formatBase(n,'bold'),i=formatBase(n,'italic'),st=formatBase(n,'strike'),highlight='',color=formatBase(n,'textColor'),f=formatBase(n,'fontFamily'),underline=false)=>{
             const font=fontFor(z,b,i,f);textMeasure.font=font;
             const m=textMeasure.measureText(text);
-            return {text,size:z,font,strike:st,highlight,color,width:m.width,ascent:m.fontBoundingBoxAscent??z*.8,descent:m.fontBoundingBoxDescent??z*.2};
+            return {text,size:z,font,strike:st,underline,highlight,color,width:m.width,ascent:m.fontBoundingBoxAscent??z*.8,descent:m.fontBoundingBoxDescent??z*.2};
         };
         const base=makeSeg('',size);
         const count=text.split('\n').filter(p=>p.trim()).length;
@@ -89,19 +89,21 @@
             const groups=[];
             for(const c of chars) {
                 const prev=groups[groups.length-1];
-                if(prev&&prev.size===c.size&&prev.bold===c.bold&&prev.italic===c.italic&&prev.strike===c.strike&&prev.highlight===c.highlight&&prev.color===c.color&&prev.family===c.family)prev.text+=c.text;else groups.push({...c});
+                if(prev&&prev.size===c.size&&prev.bold===c.bold&&prev.italic===c.italic&&prev.strike===c.strike&&prev.underline===c.underline&&prev.highlight===c.highlight&&prev.color===c.color&&prev.family===c.family)prev.text+=c.text;else groups.push({...c});
             }
-            return groups.map(g=>makeSeg(g.text,g.size,g.bold,g.italic,g.strike,g.highlight,g.color,g.family));
+            return groups.map(g=>makeSeg(g.text,g.size,g.bold,g.italic,g.strike,g.highlight,g.color,g.family,g.underline));
         }
         const measure=chars=>segments(chars).reduce((a,b)=>a+b.width,0);
-        let offset=0,index=0,previousList='none';
+        let offset=0,index=0,previousList='none',paragraphIndex=0;
         for(const paragraph of text.split('\n')) {
             let line=[],first=true;
             const style=lists[offset+paragraph.length]||'none';
             if(style!==previousList)index=0;
             previousList=style;
             const paragraphList=style!=='none';
-            const indent=paragraphList?Math.min(fullWidth*.6,Math.ceil(makeSeg(style==='number'?`${Math.max(1,count)}. `:'• ',size).width+size*.25)):0;
+            const paragraphIndent=Math.min(fullWidth*.65,(indents[offset+paragraph.length]||0)*18);
+            const markerIndent=paragraphList?Math.min((fullWidth-paragraphIndent)*.6,Math.ceil(makeSeg(style==='number'?`${Math.max(1,count)}. `:'• ',size).width+size*.25)):0;
+            const indent=paragraphIndent+markerIndent;
             const max=Math.max(1,fullWidth-indent);
             const markerText=paragraphList&&paragraph.trim()?(style==='number'?`${++index}.`:'•'):'';
             const push=()=>{
@@ -111,14 +113,14 @@
                 const asc=Math.max(...all.map(v=>v.ascent)),desc=Math.max(...all.map(v=>v.descent));
                 const rowHeight=Math.max(asc+desc,Math.max(...all.map(v=>v.size))*(isText?1.25:1.125));
                 const total=segs.reduce((a,b)=>a+b.width,0);
-                const x=paragraphList?indent:align==='left'?0:align==='right'?fullWidth-total:(fullWidth-total)/2;
-                rows.push({segments:segs,marker,height:rowHeight,baseline:asc+(rowHeight-asc-desc)/2,x,text:segs.map(v=>v.text).join('')});
+                const x=paragraphList||paragraphIndent>0?indent:align==='left'?0:align==='right'?fullWidth-total:(fullWidth-total)/2;
+                rows.push({segments:segs,marker,height:rowHeight,baseline:asc+(rowHeight-asc-desc)/2,x,markerX:paragraphIndent,text:segs.map(v=>v.text).join(''),paragraphIndex});
                 first=false;line=[];
             };
             for(const token of paragraph.match(/\s+|\S+/gu)||[]) {
                 const chars=[];
                 for(const ch of token) {
-                    const z=sizes[offset]||size, fmt={size:z,bold:bold[offset],italic:italic[offset],strike:strike[offset],highlight:highlights[offset],color:colors[offset],family:families[offset]};offset+=ch.length;
+                    const z=sizes[offset]||size, fmt={size:z,bold:bold[offset],italic:italic[offset],strike:strike[offset],underline:underlines[offset],highlight:highlights[offset],color:colors[offset],family:families[offset]};offset+=ch.length;
                     if(ch==='\t')for(let j=0;j<4;j++)chars.push({text:' ',...fmt});
                     else chars.push({text:ch,...fmt});
                 }
@@ -128,14 +130,14 @@
                     line.push(c);
                 }
             }
-            push();offset++;
+            push();offset++;paragraphIndex++;
         }
         const totalHeight=rows.reduce((a,b)=>a+b.height,0);
         const top=isText||list?0:Math.max(0,(height-2*padding-totalHeight)/2);
         return {mixed:true,font:fontFor(size),size,padding,rows,top,color:(isText?n.color:n.textColor)||'#000000',align,list,strike:!!n.strike};
     }
     function textLayout(n) {
-        if(formatBase(n,'highlight') || n.sizeRuns?.length || Object.values(n.formatRuns||{}).some(r=>r.length)) return mixedTextLayout(n);
+        if(formatBase(n,'highlight') || formatBase(n,'underline') || formatBase(n,'indent') || n.sizeRuns?.length || Object.values(n.formatRuns||{}).some(r=>r.length)) return mixedTextLayout(n);
         const isText = n.type === 'text';
         const size = Math.max(8, Math.min(144, Number(n.fontSize) || (isText ? 24 : 16)));
         const family = Object.hasOwn(fonts, n.fontFamily) ? fonts[n.fontFamily] : fonts.Arial;
@@ -152,11 +154,11 @@
         const indent = list ? Math.min(fullWidth * .6, Math.ceil(textMeasure.measureText(n.listStyle === 'number' ? `${Math.max(1,count)}. ` : '• ').width + size*.25)) : 0;
         const max = Math.max(1, fullWidth - indent);
         const rows = [];
-        let index = 0;
+        let index = 0, paragraphIndex=0;
         for (const paragraph of paragraphs) {
             const marker = list && paragraph.trim() ? (n.listStyle === 'number' ? `${++index}.` : '•') : '';
             let first = true, line = '';
-            const push = text => { rows.push({text, marker:first ? marker : ''}); first = false; };
+            const push = text => { rows.push({text, marker:first ? marker : '',paragraphIndex}); first = false; };
             for (const token of paragraph.match(/\s+|\S+/gu) || []) {
                 if (line && textMeasure.measureText(line+token).width > max && !/^\s+$/u.test(token)) {
                     push(line.trimEnd()); line = '';
@@ -169,18 +171,48 @@
                     line += char;
                 }
             }
-            push(line);
+            push(line);paragraphIndex++;
         }
         const align = list ? 'left' : isText ? (['left','center','right'].includes(n.align) ? n.align : 'left') : 'center';
         const top = isText || list ? 0 : Math.max(0, (height - 2*padding - rows.length*lineHeight)/2);
         const color = (isText ? n.color : n.textColor) || '#000000';
         return {font, size, lineHeight, padding, rows, lines:rows.map(r=>r.text), align, top, color, list, indent, strike:!!n.strike};
     }
+    function noteImageLayout(note,images=[]){
+        const layout=textLayout(note);
+        if(!images.length)return {...layout,imageSlots:[],requiredSize:0};
+        const rows=[], imageSlots=[];
+        const paragraphs=String(note.text??'').split('\n').length;
+        const groups=new Map();
+        for(const image of images){
+            if(!Number.isInteger(image.lineAfter))continue;
+            const line=Math.max(0,Math.min(paragraphs,image.lineAfter));
+            if(!groups.has(line))groups.set(line,[]);
+            groups.get(line).push(image);
+        }
+        let y=layout.padding;
+        function insertImages(line){
+            for(const item of groups.get(line)||[]){
+                const room=Math.max(1,note.size-layout.padding*2),ratio=Math.min(1,room/item.width);
+                const width=item.width*ratio,height=item.height*ratio,gap=6;
+                imageSlots.push({item,x:(note.size-width)/2,y:y+gap,width,height});
+                rows.push({imageGap:true,height:height+gap*2});y+=height+gap*2;
+            }
+        }
+        insertImages(0);
+        for(let i=0;i<layout.rows.length;i++){
+            const row=layout.rows[i];rows.push(row);y+=row.height||layout.lineHeight;
+            if(i===layout.rows.length-1||layout.rows[i+1].paragraphIndex!==row.paragraphIndex)insertImages(row.paragraphIndex+1);
+        }
+        return {...layout,top:0,rows,imageSlots,requiredSize:Math.ceil(y+layout.padding)};
+    }
+    window.stickyNoteImageLayout=noteImageLayout;
     function paintTextRows(ctx, layout, w, h) {
         if(layout.mixed) {
             ctx.fillStyle=layout.color;ctx.textAlign='left';ctx.textBaseline='alphabetic';
             const left=-w/2+layout.padding;let y=-h/2+layout.padding+layout.top;
             for(const row of layout.rows) {
+                if(row.imageGap){y+=row.height;continue;}
                 const baseline=y+row.baseline;
                 const paint=(seg,x,marker=false)=>{
                     if(seg.highlight&&!marker&&seg.width>0){
@@ -189,8 +221,9 @@
                     }
                     ctx.fillStyle=seg.color||layout.color;ctx.font=seg.font;ctx.fillText(seg.text,left+x,baseline);
                     if(seg.strike&&!marker&&seg.text)ctx.fillRect(left+x,baseline-seg.size*.29,seg.width,Math.max(1,seg.size/16));
+                    if(seg.underline&&!marker&&seg.text)ctx.fillRect(left+x,baseline+Math.max(1,seg.size*.10),seg.width,Math.max(1,seg.size/16));
                 };
-                if(row.marker)paint(row.marker,0,true);
+                if(row.marker)paint(row.marker,row.markerX||0,true);
                 let x=row.x;for(const seg of row.segments){paint(seg,x);x+=seg.width;}
                 y+=row.height;
             }
@@ -199,8 +232,11 @@
         ctx.font=layout.font; ctx.fillStyle=layout.color; ctx.textAlign=layout.align; ctx.textBaseline='middle';
         const left = -w/2+layout.padding;
         const x = layout.align==='left' ? left+layout.indent : layout.align==='right' ? w/2-layout.padding : 0;
-        layout.rows.forEach((row,i)=>{
-            const y=-h/2+layout.padding+layout.top+(i+.5)*layout.lineHeight;
+        let cursorY=-h/2+layout.padding+layout.top;
+        layout.rows.forEach(row=>{
+            if(row.imageGap){cursorY+=row.height;return;}
+            const y=cursorY+layout.lineHeight/2;
+            cursorY+=layout.lineHeight;
             if (layout.list && row.marker) ctx.fillText(row.marker,left,y);
             ctx.fillText(row.text,x,y);
             if (layout.strike && row.text) {

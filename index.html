@@ -6,6 +6,7 @@
     <title>Sticky Note Bulletin Board</title>
     <link rel="icon" href="icon/post-it.png" type="image/png">
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="drawing.css">
 
 </head>
 <body>
@@ -36,6 +37,7 @@
                 <button id="addImageBtn" type="button">Add Image</button>
                 <button id="addTextBtn" type="button">Add Text Box</button>
             </div>
+            <div class="boardActions drawingActions"><button id="open-drawing" type="button">✎ Drawing Editor</button><button id="start-annotation" type="button">Annotate</button></div>
             <input id="boardImageFile" type="file" accept="image/*" multiple hidden>
             
 
@@ -77,12 +79,61 @@
         </div>
     </div>
 
+      <aside id="sticky-annotation-panel" class="annotation-panel" hidden aria-label="Annotation tools">
+    
+    <h2>Annotate</h2>
+    <button id="annotate-toggle" class="primary" aria-pressed="false">Start annotating</button>
+    <div id="annotation-controls" hidden>
+      <div class="annotation-buttons" role="toolbar" aria-label="Drawing tools">
+        <button data-ink="move" aria-pressed="false">↔ Move</button>
+        <button data-ink="pen" aria-pressed="true">✎ Pen</button>
+        <button data-ink="highlighter" aria-pressed="false">▰ Highlight</button>
+        <button data-ink="line" aria-pressed="false">╱ Line</button>
+        <button data-ink="arrow" aria-pressed="false">➜ Arrow</button>
+        <button data-ink="rectangle" aria-pressed="false">□ Rectangle</button>
+        <button data-ink="circle" aria-pressed="false">○ Circle</button>
+        <button data-ink="eraser" aria-pressed="false">⌫ Eraser</button>
+      </div>
+      <div id="ink-transform-tools" class="ink-transform-tools" hidden>
+        <strong>Selected object</strong>
+        <div class="ink-rotate-row">
+          <button id="ink-wheel" class="ink-wheel" type="button" role="slider" aria-label="Rotation wheel" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" title="Drag around the wheel to rotate"><span id="ink-wheel-needle" aria-hidden="true"></span><span class="ink-wheel-center" aria-hidden="true"></span></button>
+          <label class="ink-angle-label">Rotation <span><input id="ink-angle" type="number" min="0" max="360" step="1" value="0" inputmode="numeric" aria-label="Annotation rotation in degrees">°</span></label>
+        </div>
+        <div class="ink-transform-buttons"><button id="ink-smaller" aria-label="Make annotation smaller">− Size</button><button id="ink-larger" aria-label="Make annotation larger">+ Size</button><button id="ink-zero">Reset 0°</button></div>
+        <small>Drag a corner handle to resize.</small>
+      </div>
+      <label class="ink-field">Color <input type="color" id="ink-color" value="#b01760" aria-label="Annotation color"></label>
+      <label class="ink-field">Thickness <input type="range" id="ink-width" min="1" max="18" value="4" aria-label="Annotation thickness"><output id="ink-width-value">4</output></label>
+      <div class="ink-history-buttons">
+        <button id="ink-undo" title="Undo (Ctrl+Z or Cmd+Z)" disabled>↶ Undo</button>
+        <button id="ink-redo" title="Redo (Ctrl+Y, Ctrl+Shift+Z or Cmd+Shift+Z)" disabled>↷ Redo</button>
+      </div>
+      <p class="ink-shortcuts">Ctrl+Z · Undo · Ctrl+Y / Ctrl+Shift+Z · Redo</p>
+      <button id="ink-clear" class="danger">Clear board annotations</button>
+      <p class="annotation-hint">Draw directly on the board, including over notes. Choose Move to select, resize, rotate or drag a drawing or shape. Select Done to edit text and images again.</p>
+    </div>
+    <div class="ink-panel-footer">
+      <button type="button" id="ink-panel-resize" aria-label="Resize annotation panel. Drag or use arrow keys." title="Drag to resize annotation panel">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M20 4L4 20M20 10L10 20M20 16L16 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </aside>
+
     <div id="editPanel">
         <div id="editPanelHandle" title="Drag to move the Edit Note panel">
             <label for="noteEditBox" id="editPanelTitle">Edit Note</label>
             <span class="panelGrip" aria-hidden="true">⠿</span>
         </div>
         <div id="editPanelBody">
+        <div id="noteImageLineControls" hidden><label for="noteImageLine">Insert image at</label><select id="noteImageLine" aria-label="Choose a line for the image"></select></div>
+        <button id="addImageToNoteBtn" type="button" hidden>+ Add Image to Note</button>
+        <div id="imagePlacementControls" hidden>
+            <strong id="imagePlacementStatus"></strong>
+            <div id="attachedImageLineControls" hidden><label for="attachedImageLine">Image position</label><select id="attachedImageLine"></select></div>
+            <button id="detachImageBtn" type="button" hidden>Detach from Note</button>
+            <small>Drag onto a sticky note to attach it, or outside to place it freely.</small>
+        </div>
         <div id="noteFields">
             <textarea id="noteEditBox" rows="4" aria-label="Note or text box content"></textarea>
             <div id="noteBackgroundFields">
@@ -121,8 +172,15 @@
             <div class="formatButtons" role="group" aria-labelledby="styleLabel">
                 <button type="button" id="textBold" aria-label="Bold" title="Bold" aria-pressed="false"><b>B</b></button>
                 <button type="button" id="textItalic" aria-label="Italic" title="Italic" aria-pressed="false"><i>I</i></button>
+                <button type="button" id="textUnderline" aria-label="Underline" title="Underline (Ctrl+U)" aria-pressed="false"><u>U</u></button>
                 <button type="button" id="textStrike" aria-label="Strikethrough" title="Strikethrough" aria-pressed="false"><s>S</s></button>
             </div>
+            <label id="indentLabel">Indentation</label>
+            <div class="formatButtons indentButtons" role="group" aria-labelledby="indentLabel">
+                <button type="button" id="indentLess" title="Decrease indent (Shift+Tab)" aria-label="Decrease indent">← Outdent</button>
+                <button type="button" id="indentMore" title="Increase indent (Tab)" aria-label="Increase indent">Indent →</button>
+            </div>
+            <small class="indentHint">Tab to indent · Shift+Tab to outdent</small>
             <label id="listLabel">List Style</label>
             <div class="formatButtons" role="group" aria-labelledby="listLabel">
                 <button type="button" id="bulletList" aria-label="Bulleted list" title="Bulleted list" aria-pressed="false"><span aria-hidden="true">• ☰</span></button>
@@ -134,6 +192,7 @@
             <label for="textAlign">Alignment</label>
             <select id="textAlign"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select>
         </div>
+        <button id="edit-drawing" hidden type="button">Edit drawing</button>
         <div id="layerControls">
             <button id="frontBtn">Bring Front</button>
             <button id="backBtnLayer">Send Back</button>
@@ -167,8 +226,82 @@
     <input id="syncRestoreFile" type="file" accept="application/json,.json" hidden>
     <details><summary>One-time setup instructions</summary><ol><li>Create a new <a href="https://github.com/new" target="_blank" rel="noopener noreferrer">private repository</a> named sticky-notes-data. Initialize it with a README; do not enable Pages.</li><li>Create a <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">fine-grained token</a>. Select only that private repository, set Contents to Read and write, and choose an expiration.</li><li>Enter the repository and token here on your first device. Connect and sync. On your other device, open this same website and connect to that same repository using a token with the same permissions.</li></ol><p>Internet is required for sync, not local editing. GitHub keeps commit history; do not make the data repository public. This is personal-use sync, not a multi-user collaborative editor.</p></details>
 </dialog>
+<dialog id="drawing-dialog" class="drawing-dialog" aria-labelledby="drawing-title">
+  <div class="drawing-header"><div><h2 id="drawing-title">Drawing Editor</h2><p>Create your own drawing or sticker.</p></div><button id="drawing-close" aria-label="Close drawing editor">✕</button></div>
+  <div class="drawing-layout">
+    <div class="drawing-sidebar">
+      <div class="drawing-tools" role="toolbar" aria-label="Drawing tools">
+        <button data-draw="pen" aria-pressed="true">✎ Pen</button>
+        <button data-draw="select" aria-pressed="false">↔ Select / Move</button>
+        <button data-draw="fill" aria-pressed="false">▣ Fill bucket</button>
+        <button data-draw="eraser" aria-pressed="false">⌫ Eraser</button>
+      </div>
+      <div class="shape-catalog">
+        <label for="drawing-shape">Shape</label>
+        <select id="drawing-shape" aria-label="Choose drawing shape">
+          <option value="">Choose shape</option>
+          <optgroup label="Lines and arrows">
+            <option value="line">Line</option>
+            <option value="arrow">Arrow</option>
+            <option value="doubleArrow">Double arrow</option>
+          </optgroup>
+          <optgroup label="Basic shapes">
+            <option value="rectangle">Rectangle</option>
+            <option value="roundedRectangle">Rounded rectangle</option>
+            <option value="square">Square</option>
+            <option value="ellipse">Oval</option>
+            <option value="circle">Circle</option>
+            <option value="triangle">Triangle</option>
+            <option value="rightTriangle">Right triangle</option>
+            <option value="diamond">Diamond</option>
+            <option value="pentagon">Pentagon</option>
+            <option value="hexagon">Hexagon</option>
+            <option value="octagon">Octagon</option>
+            <option value="parallelogram">Parallelogram</option>
+            <option value="trapezoid">Trapezoid</option>
+          </optgroup>
+          <optgroup label="Other shapes">
+            <option value="star">Star</option>
+            <option value="heart">Heart</option>
+          </optgroup>
+        </select>
+        <small>Choose a shape, then drag on the canvas.</small>
+      </div>
+      <div class="drawing-colors">
+        <label>Outline <input id="drawing-color" aria-label="Outline color" type="color" value="#202b40"></label>
+        <label>Fill color <input id="drawing-fill" aria-label="Fill color" type="color" value="#ffdc63"></label>
+        <label class="drawing-check"><input id="drawing-filled" type="checkbox"> Fill shapes</label>
+        <label class="drawing-width">Thickness <output id="drawing-width-label">5</output><input type="range" id="drawing-width" min="1" max="45" value="5"></label>
+      </div>
+      <div id="drawing-transform" class="drawing-transform" hidden>
+        <label>Rotation <span><input id="drawing-angle" type="number" min="0" max="360" step="1" value="0" aria-label="Drawing rotation in degrees">°</span></label>
+        <div><button id="drawing-smaller" title="Make selected shape smaller">− Size</button><button id="drawing-larger" title="Make selected shape larger">+ Size</button><button id="drawing-zero">0°</button></div>
+      </div>
+      <div class="drawing-history"><button id="drawing-undo" title="Ctrl+Z" disabled>↶ Undo</button><button id="drawing-redo" title="Ctrl+Y" disabled>↷ Redo</button></div>
+      <button id="drawing-clear">Clear canvas</button>
+    </div>
+    <div class="drawing-workspace">
+      <div class="drawing-canvas-wrap"><canvas id="drawing-canvas" width="900" height="600" aria-label="Drawing canvas"></canvas>
+        <div id="drawing-selection" class="object-selection drawing-selection" hidden aria-label="Selected drawing object">
+          <span id="drawing-object-angle" class="object-angle">0°</span>
+          <button type="button" id="drawing-object-rotate" class="object-rotate" aria-label="Drag to rotate drawing" title="Drag to rotate"></button>
+          <button type="button" id="drawing-object-close" class="object-close" aria-label="Remove selected drawing object" title="Remove selected object">×</button>
+          <button type="button" id="drawing-object-resize" class="object-resize" aria-label="Drag to resize drawing" title="Drag to resize"></button>
+        </div>
+      </div>
+      <p id="drawing-hint" role="status">Draw on the canvas. Transparent areas stay transparent on the board.</p>
+    </div>
+  </div>
+  <div class="drawing-footer">
+    <span>Current board</span>
+    <div class="drawing-footer-actions"><button id="drawing-download">Download PNG</button><button id="drawing-insert" class="primary">Add drawing</button></div>
+  </div>
+</dialog>
+
 <script src="board-export.js"></script>
 <script src="script.js"></script>
+<script src="drawing.js"></script>
+<script src="annotations.js"></script>
 <script src="device-sync.js"></script>
 </body>
 </html>
