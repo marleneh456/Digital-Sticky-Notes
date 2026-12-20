@@ -49,13 +49,13 @@
     const textMeasure = canvasOf(1,1).getContext('2d');
     // Character ranges for text styles; paragraph ranges for lists (including the end sentinel).
     const validHighlight = value => typeof value==='string' && /^#[0-9a-f]{6}$/i.test(value);
-    const formatBase = (n,key) => key==='fontFamily' ? (Object.hasOwn(fonts,n.fontFamily)?n.fontFamily:'Arial') : key==='textColor' ? (validHighlight(n.type==='text'?n.color:n.textColor)?(n.type==='text'?n.color:n.textColor).toLowerCase():'#000000') : key==='highlight' ? (validHighlight(n.highlight)?n.highlight.toLowerCase():'') : key==='listStyle' ? (['bullet','number'].includes(n.listStyle)?n.listStyle:'none') : key==='indent' ? Math.max(0,Math.min(8,Math.floor(Number(n.indent)||0))) : key==='bold' ? (n.bold ?? n.type!=='text') : !!n[key];
+    const formatBase = (n,key) => key==='fontFamily' ? (Object.hasOwn(fonts,n.fontFamily)?n.fontFamily:'Arial') : key==='textColor' ? (validHighlight(n.type==='text'?n.color:n.textColor)?(n.type==='text'?n.color:n.textColor).toLowerCase():'#000000') : key==='highlight' ? (validHighlight(n.highlight)?n.highlight.toLowerCase():'') : key==='listStyle' ? (['bullet','number'].includes(n.listStyle)?n.listStyle:'none') : key==='indent' ? Math.max(0,Math.min(8,Math.floor(Number(n.indent)||0))) : key==='align' ? (['left','center','right'].includes(n.align)?n.align:n.type==='text'?'left':'center') : key==='bold' ? (n.bold ?? n.type!=='text') : !!n[key];
     function expandedFormat(n,key) {
-        const len=String(n.text??'').length+(['listStyle','indent'].includes(key)?1:0);
+        const len=String(n.text??'').length+(['listStyle','indent','align'].includes(key)?1:0);
         const values=Array(len).fill(formatBase(n,key));
         for(const r of n.formatRuns?.[key]||[]) {
             if(!Number.isInteger(r.start)||!Number.isInteger(r.end)||r.start<0||r.end<=r.start)continue;
-            if(key==='fontFamily'?!Object.hasOwn(fonts,r.value):key==='textColor'?!validHighlight(r.value):key==='highlight'?(r.value!==''&&!validHighlight(r.value)):key==='listStyle'?!['none','bullet','number'].includes(r.value):key==='indent'?(!Number.isInteger(r.value)||r.value<0||r.value>8):typeof r.value!=='boolean')continue;
+            if(key==='fontFamily'?!Object.hasOwn(fonts,r.value):key==='textColor'?!validHighlight(r.value):key==='highlight'?(r.value!==''&&!validHighlight(r.value)):key==='listStyle'?!['none','bullet','number'].includes(r.value):key==='indent'?(!Number.isInteger(r.value)||r.value<0||r.value>8):key==='align'?!['left','center','right'].includes(r.value):typeof r.value!=='boolean')continue;
             values.fill(['highlight','textColor'].includes(key)?r.value.toLowerCase():r.value,Math.min(len,r.start),Math.min(len,r.end));
         }
         return values;
@@ -74,7 +74,7 @@
             if(!Number.isInteger(r.start)||!Number.isInteger(r.end)||!Number.isFinite(r.size))continue;
             sizes.fill(Math.max(8,Math.min(144,r.size)),Math.max(0,r.start),Math.min(sizes.length,r.end));
         }
-        const bold=expandedFormat(n,'bold'), italic=expandedFormat(n,'italic'), strike=expandedFormat(n,'strike'), lists=expandedFormat(n,'listStyle'), highlights=expandedFormat(n,'highlight'), colors=expandedFormat(n,'textColor'), families=expandedFormat(n,'fontFamily'),underlines=expandedFormat(n,'underline'),indents=expandedFormat(n,'indent');
+        const bold=expandedFormat(n,'bold'), italic=expandedFormat(n,'italic'), strike=expandedFormat(n,'strike'), lists=expandedFormat(n,'listStyle'), highlights=expandedFormat(n,'highlight'), colors=expandedFormat(n,'textColor'), families=expandedFormat(n,'fontFamily'),underlines=expandedFormat(n,'underline'),indents=expandedFormat(n,'indent'),alignments=expandedFormat(n,'align');
         const list=lists.some(v=>v!=='none');
         const makeSeg=(text,z,b=formatBase(n,'bold'),i=formatBase(n,'italic'),st=formatBase(n,'strike'),highlight='',color=formatBase(n,'textColor'),f=formatBase(n,'fontFamily'),underline=false)=>{
             const font=fontFor(z,b,i,f);textMeasure.font=font;
@@ -84,7 +84,7 @@
         const base=makeSeg('',size);
         const count=text.split('\n').filter(p=>p.trim()).length;
         const rows=[];
-        const align=isText&&['left','center','right'].includes(n.align)?n.align:isText?'left':'center';
+        const align=formatBase(n,'align');
         function segments(chars) {
             const groups=[];
             for(const c of chars) {
@@ -98,6 +98,7 @@
         for(const paragraph of text.split('\n')) {
             let line=[],first=true;
             const style=lists[offset+paragraph.length]||'none';
+            const lineAlign=alignments[offset+paragraph.length]||align;
             if(style!==previousList)index=0;
             previousList=style;
             const paragraphList=style!=='none';
@@ -113,7 +114,7 @@
                 const asc=Math.max(...all.map(v=>v.ascent)),desc=Math.max(...all.map(v=>v.descent));
                 const rowHeight=Math.max(asc+desc,Math.max(...all.map(v=>v.size))*(isText?1.25:1.125));
                 const total=segs.reduce((a,b)=>a+b.width,0);
-                const x=paragraphList||paragraphIndent>0?indent:align==='left'?0:align==='right'?fullWidth-total:(fullWidth-total)/2;
+                const x=paragraphList||paragraphIndent>0?indent:lineAlign==='left'?0:lineAlign==='right'?fullWidth-total:(fullWidth-total)/2;
                 rows.push({segments:segs,marker,height:rowHeight,baseline:asc+(rowHeight-asc-desc)/2,x,markerX:paragraphIndent,text:segs.map(v=>v.text).join(''),paragraphIndex});
                 first=false;line=[];
             };
@@ -173,7 +174,7 @@
             }
             push(line);paragraphIndex++;
         }
-        const align = list ? 'left' : isText ? (['left','center','right'].includes(n.align) ? n.align : 'left') : 'center';
+        const align = list ? 'left' : formatBase(n,'align');
         const top = isText || list ? 0 : Math.max(0, (height - 2*padding - rows.length*lineHeight)/2);
         const color = (isText ? n.color : n.textColor) || '#000000';
         return {font, size, lineHeight, padding, rows, lines:rows.map(r=>r.text), align, top, color, list, indent, strike:!!n.strike};

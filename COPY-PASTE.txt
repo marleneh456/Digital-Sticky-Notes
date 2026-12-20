@@ -1,0 +1,52 @@
+BOARD COPY & PASTE
+==================
+
+Desktop / laptop:
+- Click an item, then use Ctrl+C and Ctrl+V (Command+C / Command+V on Mac).
+- Hold Ctrl, Command or Shift while clicking items to enter multi-select mode.
+- Click more items to toggle their selection, or use Ctrl+A / Command+A
+  to select the whole board.
+- Click Done selecting or press Escape to return to normal editing.
+- While selecting words inside the text editor, Ctrl+C / Command+C and
+  Ctrl+V / Command+V preserve the original font, font size, text color,
+  bold, italic, underline, strikethrough and highlights, including mixed
+  styles in one selection. Paste at a cursor or replace highlighted text.
+- New full lines preserve source alignment, lists and indent. When copied
+  text joins an existing line, that line keeps its own paragraph formatting.
+- To make a separate text box: highlight one word or any range in the
+  editor, press Ctrl+C / Command+C, click an empty spot on the board
+  (or switch boards), and press Ctrl+V / Command+V. You can also click
+  Paste text box in the board toolbar or Paste as new text box in the
+  editor. It creates an independent formatted object sized for the copied
+  text. When the editor is active, Ctrl+V still pastes into that text field.
+- Use Copy text / Paste text in the editor for the same formatted-word
+  clipboard on a phone or if OS clipboard access is unavailable.
+- The board Paste button follows the newest copy: a copied object pastes
+  as an object, while copied words paste as a new formatted text box.
+- Pasting ordinary text from outside the website still works normally.
+
+Phone / tablet:
+- Tap Select items in the bottom toolbar and tap the objects you want.
+- Tap Copy, then Paste (or switch to another board before pasting).
+- Tap Select all to select every object including annotations.
+- Tap Done selecting to resume normal dragging/resizing/editing.
+
+What stays intact:
+- Sticky notes, text boxes, images, animated GIFs, drawings and annotations.
+- Font families, sizes, colors, highlights, bold, italics, underline,
+  strikethrough, alignment, lists, indentation and mixed word-level formatting.
+- Dimensions, rotation, relative layout, stacking order and editable drawing layers.
+- Attached images follow their copied notes. A copied image without its note
+  becomes a free-standing image.
+
+The board object clipboard works offline and between boards in the same
+tab. It is not a system clipboard file format and does not persist after
+refreshing the tab. Formatted text uses native clipboard events (and the
+app-local clipboard as a compatibility fallback). The text buttons work
+within the open tab. Pasted text and objects save normally.
+When making a selection, close the text editor or use the toolbar for whole
+objects. To select annotations, leave Annotate mode and use Select items.
+
+Deployment: include every file in the Digital-Sticky-Notes directory,
+particularly board-clipboard.js and rich-text-clipboard.js, alongside index.html.
+Existing board storage and device sync formats are unchanged.

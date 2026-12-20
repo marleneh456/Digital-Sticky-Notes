@@ -48,7 +48,8 @@ function storeSizes(item, sizes) {
     }
     if (runs.length) item.sizeRuns=runs; else delete item.sizeRuns;
 }
-const formatKeys=['bold','italic','underline','strike','listStyle','indent','highlight','textColor','fontFamily'];
+const formatKeys=['bold','italic','underline','strike','listStyle','indent','highlight','textColor','fontFamily','align'];
+const paragraphFormatKeys=['listStyle','indent','align'];
 function storeFormat(item,key,values) {
     const base=window.stickyFormatBase(item,key), runs=[];
     for(let i=0;i<values.length;) {
@@ -80,14 +81,14 @@ function changeParagraphIndent(item,start,end,delta){
 function formatScope(item,key) {
     const values=window.stickyExpandedFormat(item,key);
     let range=sizeSelection?.item===item?sizeSelection:null;
-    if(range&&['listStyle','indent'].includes(key))range=paragraphRange(item.text,range);
+    if(range&&paragraphFormatKeys.includes(key))range=paragraphRange(item.text,range);
     const slice=range?values.slice(range.start,range.end):values;
     return slice.length?slice:[window.stickyFormatBase(item,key)];
 }
 function applyScopedFormat(item,key,value) {
     let range=sizeSelection?.item===item?sizeSelection:null;
     if(range) {
-        if(['listStyle','indent'].includes(key))range=paragraphRange(item.text,range);
+        if(paragraphFormatKeys.includes(key))range=paragraphRange(item.text,range);
         const values=window.stickyExpandedFormat(item,key);
         values.fill(value,range.start,range.end);storeFormat(item,key,values);
     } else {
@@ -123,7 +124,7 @@ function captureSizeSelection() {
     if (next?.item===sizeSelection?.item && next?.start===sizeSelection?.start && next?.end===sizeSelection?.end) return;
     sizeSelection=next; syncSizeScope();
 }
-function resetSizeSelection() { sizeSelection=null; pendingTextEdit=null; sizeEditContext=null; syncSizeScope(); }
+function resetSizeSelection() { sizeSelection=null; pendingTextEdit=null; sizeEditContext=null; syncSizeScope(); if(typeof refreshRichClipboardUI==="function")refreshRichClipboardUI(); }
 function replaceItemText(item, text, edit) {
     const old=String(item.text??"");
     if (old===text) return;
@@ -151,12 +152,12 @@ function replaceItemText(item, text, edit) {
             if(!item.formatRuns?.[key]?.length)continue;
             const values=window.stickyExpandedFormat(item,key);
             let v=(oldEnd>start?values[start]:values[start-1]??values[start])??window.stickyFormatBase(item,key);
-            if(['listStyle','indent'].includes(key)) {
+            if(paragraphFormatKeys.includes(key)) {
                 const lineEnd=old.indexOf('\n',start);
                 v=values[lineEnd===-1?old.length:lineEnd];
             }
             updated[key]=values.slice(0,start).concat(Array(newEnd-start).fill(v),values.slice(oldEnd));
-            if(['listStyle','indent'].includes(key)) {
+            if(paragraphFormatKeys.includes(key)) {
                 // A list is a paragraph attribute, including empty lines. Normalize after splits/merges.
                 let a=0;
                 for(let i=0;i<=text.length;i++)if(i===text.length||text[i]==='\n') {
@@ -312,6 +313,7 @@ function renderPage() {
         div.className = isImage ? "noteItem boardImage" : isText ? "noteItem boardText" : "noteItem";
         if (note.annotation) div.classList.add("boardAnnotation");
         if (selectedIndex === idx) div.classList.add("selected");
+        if (isGroupSelected(note)) div.classList.add("multi-selected");
 
         div.style.cssText = `
             left: ${note.x}px;
@@ -346,14 +348,6 @@ function renderPage() {
         } else {
             renderTextContent(div, note);
         }
-        const selectHandler = (e) => {
-            if (e.target.classList.contains("deleteBtn") || e.target.className.includes("Handle")) return;
-            e.stopPropagation();
-            selectNote(idx);
-        };
-        div.addEventListener("mousedown", selectHandler);
-        div.addEventListener("touchstart", selectHandler, { passive: true });
-
         container.appendChild(div);
         
         setupDrag(div, idx);
@@ -385,12 +379,15 @@ function renderPage() {
 
     if(typeof renderInkOverlay === "function") renderInkOverlay();
     updateZoom();
+    syncBoardSelectionUI();
 }
 
 function selectNote(idx) {
+    leaveGroupSelection();
     selectedIndex = idx;
     document.querySelectorAll(".noteItem").forEach((n, i) => {
         n.classList.toggle("selected", i === idx);
+        n.classList.remove("multi-selected");
     });
     
     const panel = get("editPanel");
@@ -410,7 +407,7 @@ function selectNote(idx) {
         if(attached)fillImageLineSelector(get("attachedImageLine"),attachedParent(pages[currentPage],item),Number.isInteger(item.lineAfter)?item.lineAfter:"free",true);
         get("editPanelTitle").textContent = item.annotation ? "Edit Annotation" : item.drawing ? "Edit Drawing" : isImage ? "Edit Image" : isText ? "Edit Text Box" : "Edit Note";
         get("noteFields").hidden = isImage;
-        get("textFields").hidden = !isText;
+        get("textFields").hidden = isImage;
         get("fontFields").hidden = isImage;
         get("noteTextColorFields").hidden = isImage;
         get("noteBackgroundFields").hidden = isImage || isText;
@@ -418,9 +415,6 @@ function selectNote(idx) {
             get("textSize").value = item.fontSize || (isText ? 24 : 16);
             get("fontFamily").value = Object.hasOwn(window.stickyFonts, item.fontFamily) ? item.fontFamily : "Arial";
             get("noteTextColor").value = window.stickyFormatBase(item,"textColor");
-        }
-        if (isText) {
-            get("textAlign").value = item.align || "left";
         }
         if (!isImage) syncTextFormatControls(item);
         panel.style.display = "flex";
@@ -435,6 +429,7 @@ function selectNote(idx) {
         if(!isImage && !isText && picker) picker.value = item.color || "#fff740";
         if(typeof annotating !== "undefined" && annotating){panel.style.display="none";updateInkControls();}
     }
+    syncBoardSelectionUI();
 }
 
 function setupDrag(div, idx) {
@@ -442,6 +437,8 @@ function setupDrag(div, idx) {
     div.addEventListener("pointerdown", e=>{
         if(!e.isPrimary||e.button!==0||e.target.tagName==="BUTTON"||String(e.target.className).includes("Handle"))return;
         e.stopPropagation();
+        if (handleGroupPointer(e, idx)) return;
+        if (get("editPanel").contains(document.activeElement)) document.activeElement.blur();
         selectNote(idx);
         const board=pages[currentPage],item=board[idx],startX=item.x,startY=item.y;
         const snapshot=imageTransformSnapshot(board,item),r=page.getBoundingClientRect();
@@ -536,6 +533,8 @@ function syncTextFormatControls(item) {
     }
     const highlightUniform=highlightValues.every(v=>v===highlightValues[0]);
     get('highlightStatus').textContent=highlightUniform?(highlightValues[0]?'Highlighted: '+highlightValues[0].toUpperCase():'No highlight'):'Mixed highlighting';
+    const alignValues=formatScope(item,'align');
+    get('textAlign').value=alignValues.every(v=>v===alignValues[0])?alignValues[0]:'';
     const listValues=formatScope(item,'listStyle');
     pressed('bulletList',listValues,'bullet');pressed('numberList',listValues,'number');
     get('listHint').hidden=false;
@@ -851,7 +850,7 @@ async function saveGif(file, isGif = true) {
         });
     }
 }
-function mediaKeyUsed(key) { return boardWallpapers.includes(key) || pages.some(items => items.some(item => item.type === "image" && item.source === key)); }
+function mediaKeyUsed(key) { return clipboardUsesMedia(key) || boardWallpapers.includes(key) || pages.some(items => items.some(item => item.type === "image" && item.source === key)); }
 function removeUnusedGif(key) {
     if (typeof key !== "string" || !/^(gif|image):/.test(key) || mediaKeyUsed(key)) return;
     if (gifURLs.has(key)) URL.revokeObjectURL(gifURLs.get(key));
@@ -1098,10 +1097,12 @@ function setupBoardImageUpload() {
     });
 }
 function clearBoardSelection() {
+    leaveGroupSelection();
     selectedIndex = null;
     resetSizeSelection();
     get("editPanel").style.display = "none";
     setWallpaperMenu(false);
+    syncBoardSelectionUI();
 }
 
 // 5. GLOBAL INITIALIZATION
@@ -1148,7 +1149,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     safeBind("backBtn", clickEvent, () => {
         if(typeof annotating !== "undefined" && annotating)setAnnotating(false);
-        setWallpaperMenu(false);
+        clearBoardSelection();
         const container = get("boardContainer");
         const cover = get("coverScreen");
         if(container) container.style.display = "none";
@@ -1189,7 +1190,7 @@ document.addEventListener("DOMContentLoaded", () => {
     function updateTextStyle(property, value) {
         const item = pages[currentPage][selectedIndex];
         if (selectedIndex === null || !item || item.type === "image") return;
-        if (property === "align" && item.type !== "text") return;
+        if (property === "align" && !["left","center","right"].includes(value)) return;
         if(formatKeys.includes(property))applyScopedFormat(item,property,value);else item[property] = value;
         syncTextFormatControls(item);
         const div = get("page").children[selectedIndex];
@@ -1361,11 +1362,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
     safeBind("page", "click", (e) => {
         if (e.target.id === "page") {
-            selectedIndex = null;
-            resetSizeSelection();
-            const panel = get("editPanel");
-            if(panel) panel.style.display = "none";
-            document.querySelectorAll(".noteItem").forEach(n => n.classList.remove("selected"));
+            recordTextBoxPastePoint(e);
+            clearBoardSelection();
         }
     });
 

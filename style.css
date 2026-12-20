@@ -607,3 +607,44 @@ html, body{
  #storageDialog button,#syncDialog button{min-height:44px;font-size:13px}
  #storageActions button,.topBar .storageActions button{min-height:28px;font-size:8px}
 }
+
+/* A fixed, compact clipboard bar remains reachable even with the menu closed. */
+#boardClipboardTools {
+    position:absolute; left:50%; bottom: max(10px,env(safe-area-inset-bottom));
+    transform:translateX(-50%); z-index:115; width:max-content;
+    max-width:calc(100% - 16px); padding:7px; border-radius:12px;
+    background:#fff; border:1px solid #d7e0ef; box-shadow:0 3px 14px #0003;
+    font:13px Arial,sans-serif; color:#355d9a; text-align:center;
+}
+.clipboard-actions {display:flex; align-items:stretch; justify-content:center; gap:5px; flex-wrap:wrap}
+#boardClipboardTools button {
+    border:1px solid #d7e0ef; border-radius:7px; background:#f7f9ff;
+    color:#294d85; font:600 13px Arial,sans-serif; padding:7px 10px;
+    min-height:38px; cursor:pointer; touch-action:manipulation;
+}
+#boardClipboardTools button:disabled {opacity:.43;cursor:default}
+#boardClipboardTools button[aria-pressed=true] {background:#dbeaff;border-color:#3677c4}
+#boardClipboardTools button:focus-visible {outline:2px solid #3677c4;outline-offset:2px}
+#clipboardStatus {font-size:12px; line-height:1.35; padding:5px 2px 0; overflow-wrap:anywhere}
+#page .noteItem.multi-selected {outline:3px solid #4c5eff; outline-offset:2px}
+#page.group-select-mode .noteItem {cursor:pointer}
+#boardContainer.annotating #boardClipboardTools {display:none}
+#boardContainer:not(.annotating) #page.group-select-mode .boardAnnotation {pointer-events:auto}
+@media (pointer:coarse), (max-width:600px) {
+    #boardClipboardTools button {min-height:44px;padding:6px 8px}
+    .clipboard-actions {gap:4px}
+}
+@media (max-width:360px) {
+    #boardClipboardTools {width:calc(100% - 16px)}
+    .clipboard-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+/* Copy selected words without losing their original styles. */
+.rich-clipboard-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.rich-clipboard-actions button {background:#f4f7ff;border:1px solid #c0cee6;border-radius:6px;color:#294d85;font:600 12px Arial,sans-serif;padding:7px 4px;min-height:34px;cursor:pointer;touch-action:manipulation}
+.rich-clipboard-actions button:disabled {opacity:.45;cursor:default}
+.rich-clipboard-actions button:focus-visible {outline:2px solid #3677c4;outline-offset:1px}
+#richClipboardStatus {font:11px/1.4 Arial,sans-serif;color:#505d71;overflow-wrap:anywhere}
+@media(pointer:coarse),(max-width:600px){.rich-clipboard-actions button{min-height:44px}}
+
+#pasteRichAsBoxBtn {grid-column:1/-1}

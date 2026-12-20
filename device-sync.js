@@ -96,7 +96,7 @@
         remember(result.content.sha,hash);setConflict(false);status('Synced to GitHub. Other connected devices will receive your changes.');
     }
     function activeOperation(){return pointers.size>0||wallpaperLoading||el('addImageBtn').disabled||exportingBoard||el('drawing-dialog').open||(typeof inkGesture!=='undefined'&&!!inkGesture);}
-    function interacting() { return activeOperation()||selectedIndex!==null||(typeof annotating!=='undefined'&&annotating); }
+    function interacting() { return activeOperation()||(selectedIndex!==null||hasGroupSelection())||(typeof annotating!=='undefined'&&annotating); }
     async function applySnapshot(snap, raw, force=false) {
         validate(snap);
         if(json()!==raw||activeOperation()||(!force&&interacting()))throw new Error('Finish editing or deselect your note, then sync again.');
