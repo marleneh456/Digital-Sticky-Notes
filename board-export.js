@@ -107,9 +107,13 @@
             const indent=paragraphIndent+markerIndent;
             const max=Math.max(1,fullWidth-indent);
             const markerText=paragraphList&&paragraph.trim()?(style==='number'?`${++index}.`:'•'):'';
+            // Resolve the marker color from this paragraph's first visible character.
+            // Do this before wrapping advances offset, and share it with canvas export.
+            const firstVisible=paragraph.search(/\S/u);
+            const markerColor=firstVisible<0?base.color:colors[offset+firstVisible]||base.color;
             const push=()=>{
                 while(line.length&&/^\s$/u.test(line[line.length-1].text))line.pop();
-                const segs=segments(line), marker=first&&markerText?makeSeg(markerText,size):null;
+                const segs=segments(line), marker=first&&markerText?{...makeSeg(markerText,size),color:markerColor}:null;
                 const all=[...segs,...(marker?[marker]:[])];if(!all.length)all.push(base);
                 const asc=Math.max(...all.map(v=>v.ascent)),desc=Math.max(...all.map(v=>v.descent));
                 const rowHeight=Math.max(asc+desc,Math.max(...all.map(v=>v.size))*(isText?1.25:1.125));
