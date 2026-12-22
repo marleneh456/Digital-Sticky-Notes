@@ -50,6 +50,7 @@ function storeSizes(item, sizes) {
 }
 const formatKeys=['bold','italic','underline','strike','listStyle','indent','highlight','textColor','fontFamily','align'];
 const paragraphFormatKeys=['listStyle','indent','align'];
+const isCheckboxStyle=value=>value==='checkbox'||value==='checked';
 function storeFormat(item,key,values) {
     const base=window.stickyFormatBase(item,key), runs=[];
     for(let i=0;i<values.length;) {
@@ -90,11 +91,31 @@ function applyScopedFormat(item,key,value) {
     if(range) {
         if(paragraphFormatKeys.includes(key))range=paragraphRange(item.text,range);
         const values=window.stickyExpandedFormat(item,key);
-        values.fill(value,range.start,range.end);storeFormat(item,key,values);
+        if(key==='listStyle'&&value==='checkbox'){
+            for(let i=range.start;i<range.end;i++)if(values[i]!=='checked')values[i]=value;
+        }else values.fill(value,range.start,range.end);
+        storeFormat(item,key,values);
     } else {
+        if(key==='listStyle'&&value==='checkbox'){
+            // Converting a mixed note to tasks should not uncheck completed
+            // tasks that were already checkboxes.
+            const values=window.stickyExpandedFormat(item,key).map(v=>v==='checked'?v:'checkbox');
+            item.listStyle='checkbox';storeFormat(item,key,values);return;
+        }
         if(key==='textColor'&&item.type==='text')item.color=value;else item[key]=value;
         if(item.formatRuns){delete item.formatRuns[key];if(!Object.keys(item.formatRuns).length)delete item.formatRuns;}
     }
+}
+function toggleChecklistParagraph(item,paragraphIndex){
+    if(!item||item.type==="image"||!Number.isInteger(paragraphIndex)||paragraphIndex<0)return false;
+    const lines=String(item.text??"").split("\n");
+    if(paragraphIndex>=lines.length||!lines[paragraphIndex].replace(/[\s\u200b-\u200d\u2060\ufeff]/gu,""))return false;
+    let start=0;for(let i=0;i<paragraphIndex;i++)start+=lines[i].length+1;
+    const end=start+lines[paragraphIndex].length,values=window.stickyExpandedFormat(item,"listStyle"),state=values[end];
+    if(!isCheckboxStyle(state))return false;
+    values.fill(state==="checked"?"checkbox":"checked",start,end+1);
+    storeFormat(item,"listStyle",values);
+    return true;
 }
 function syncSizeScope(refreshInput=true) {
     const item=selectedTextItem(), hint=get("sizeScope"), field=get("textSize");
@@ -128,7 +149,7 @@ function resetSizeSelection() { sizeSelection=null; pendingTextEdit=null; sizeEd
 function replaceItemText(item, text, edit) {
     const old=String(item.text??"");
     if (old===text) return;
-    if (item.sizeRuns?.length || item.formatRuns) {
+    if (item.sizeRuns?.length || item.formatRuns || isCheckboxStyle(item.listStyle)) {
         const sizes=expandedSizes(item);
         let start=0, oldEnd=old.length, newEnd=text.length;
         // Native beforeinput positions disambiguate edits in repeated words.
@@ -149,7 +170,7 @@ function replaceItemText(item, text, edit) {
         const next=sizes.slice(0,start).concat(Array(newEnd-start).fill(inherited),sizes.slice(oldEnd));
         const updated={};
         for(const key of formatKeys) {
-            if(!item.formatRuns?.[key]?.length)continue;
+            if(!item.formatRuns?.[key]?.length&&!(key==='listStyle'&&isCheckboxStyle(item.listStyle)))continue;
             const values=window.stickyExpandedFormat(item,key);
             let v=(oldEnd>start?values[start]:values[start-1]??values[start])??window.stickyFormatBase(item,key);
             if(paragraphFormatKeys.includes(key)) {
@@ -162,6 +183,21 @@ function replaceItemText(item, text, edit) {
                 let a=0;
                 for(let i=0;i<=text.length;i++)if(i===text.length||text[i]==='\n') {
                     updated[key].fill(updated[key][i]??window.stickyFormatBase(item,key),a,i+1);a=i+1;
+                }
+                if(key==='listStyle'){
+                    // A new task starts unchecked. Keep an existing checked
+                    // task when inserting an empty row at its beginning.
+                    const atLineStart=start===0||old[start-1]==='\n';
+                    const insertOnlyLines=oldEnd===start&&/^\n+$/.test(text.slice(start,newEnd));
+                    const emptyPrefix=atLineStart&&insertOnlyLines;
+                    let a=0;
+                    for(let i=0;i<=text.length;i++)if(i===text.length||text[i]==='\n'){
+                        const newlySplit=a>start&&a<=newEnd&&text[a-1]==='\n';
+                        const preserveOld=emptyPrefix&&a===newEnd;
+                        const empty=!/[^\s\u200b-\u200d\u2060\ufeff]/u.test(text.slice(a,i));
+                        if(updated[key][i]==='checked'&&(empty||(newlySplit&&!preserveOld)))updated[key].fill('checkbox',a,i+1);
+                        a=i+1;
+                    }
                 }
             }
         }
@@ -537,8 +573,9 @@ function syncTextFormatControls(item) {
     get('textAlign').value=alignValues.every(v=>v===alignValues[0])?alignValues[0]:'';
     const listValues=formatScope(item,'listStyle');
     pressed('bulletList',listValues,'bullet');pressed('numberList',listValues,'number');
+    pressed('checkboxList',listValues.map(v=>isCheckboxStyle(v)?'checkbox':v),'checkbox');
     get('listHint').hidden=false;
-    get('listHint').textContent='Lists apply to the selected lines, even if only part of a line is highlighted. With no selection, the entire note is formatted. Tap an active style to remove it.';
+    get('listHint').textContent='Lists apply to the selected lines, even if only part of a line is highlighted. With no selection, the entire note is formatted. Tap an active style to remove it. Tap a checkbox on the board to mark it complete.';
 }
 
 function renderTextContent(div, item) {
@@ -568,7 +605,30 @@ function renderTextContent(div, item) {
                 if(!marker) span.style.textDecoration=[seg.strike?'line-through':'',seg.underline?'underline':''].filter(Boolean).join(' ')||'none';
                 row.append(span);
             };
-            if(line.marker) add(line.marker,line.markerX||0,true);
+            if(line.marker?.checkbox){
+                const marker=line.marker,button=document.createElement("button");
+                button.type="button";button.className="boardTaskCheckbox boardListMarker";
+                button.dataset.paragraph=String(line.paragraphIndex);
+                button.setAttribute("aria-pressed",String(marker.checked));
+                button.setAttribute("aria-label",marker.checked?"Uncheck task":"Check task");
+                button.title=marker.checked?"Mark incomplete":"Mark complete";
+                button.style.left=(line.markerX||0)+"px";
+                button.style.top="0px";button.style.width=marker.hitWidth+"px";button.style.height=line.height+"px";
+                button.style.color=marker.color||layout.color;button.style.setProperty("--task-box-size",marker.boxSize+"px");
+                button.addEventListener("pointerdown",e=>{e.stopPropagation();});
+                button.addEventListener("click",e=>{
+                    e.stopPropagation();
+                    if(!div.isConnected||!pages[currentPage]?.includes(item)||
+                        (typeof annotating!=="undefined"&&annotating)||(typeof groupSelectMode!=="undefined"&&groupSelectMode))return;
+                    const restoreFocus=document.activeElement===button&&e.detail===0;
+                    if(!toggleChecklistParagraph(item,line.paragraphIndex))return;
+                    renderTextContent(div,item);
+                    if(selectedTextItem()===item)syncTextFormatControls(item);
+                    if(restoreFocus)div.querySelector('.boardTaskCheckbox[data-paragraph="'+line.paragraphIndex+'"]')?.focus({preventScroll:true});
+                    saveData();
+                });
+                row.append(button);
+            }else if(line.marker) add(line.marker,line.markerX||0,true);
             let x=line.x;
             for(const seg of line.segments) {add(seg,x);x+=seg.width;}
             return row;
@@ -1258,7 +1318,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     document.addEventListener("selectionchange",()=>{if(document.activeElement===noteBox) captureSizeSelection();});
     noteBox.addEventListener("blur",captureSizeSelection);
-    for(const id of ['textSize','textBold','textItalic','textUnderline','textStrike','indentMore','indentLess','bulletList','numberList','highlightColor','applyHighlight','clearHighlight']) {
+    for(const id of ['textSize','textBold','textItalic','textUnderline','textStrike','indentMore','indentLess','bulletList','numberList','checkboxList','highlightColor','applyHighlight','clearHighlight']) {
         safeBind(id,'pointerdown',()=>{if(document.activeElement===noteBox)captureSizeSelection();});
     }
     for(const button of document.querySelectorAll('[data-highlight]')) {
@@ -1304,17 +1364,24 @@ document.addEventListener("DOMContentLoaded", () => {
         if(e.isComposing)return;
         if(e.key==="Tab"&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
             e.preventDefault();indentCurrentLines(e.shiftKey?-1:1);
+        }else if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key==="Enter"){
+            const item=selectedTextItem();
+            if(item&&toggleChecklistParagraph(item,item.text.slice(0,noteBox.selectionStart).split("\n").length-1)){
+                e.preventDefault();
+                const div=get("page").children[selectedIndex];if(div)renderTextContent(div,item);
+                syncTextFormatControls(item);saveData();
+            }
         }else if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==="u"){
             e.preventDefault();captureSizeSelection();
             const item=selectedTextItem();
             if(item)updateTextStyle("underline",!formatScope(item,"underline").every(v=>v===true));
         }
     });
-    for (const [id, style] of [["bulletList", "bullet"], ["numberList", "number"]]) {
+    for (const [id, style] of [["bulletList", "bullet"], ["numberList", "number"], ["checkboxList", "checkbox"]]) {
         safeBind(id, "click", () => {
             const item = pages[currentPage][selectedIndex];
             if (!item || item.type === "image") return;
-            updateTextStyle("listStyle", formatScope(item,"listStyle").every(v=>v===style) ? "none" : style);
+            updateTextStyle("listStyle", formatScope(item,"listStyle").every(v=>style==="checkbox"?isCheckboxStyle(v):v===style) ? "none" : style);
             keepEditPanelOnScreen();
         });
     }

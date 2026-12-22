@@ -49,13 +49,13 @@
     const textMeasure = canvasOf(1,1).getContext('2d');
     // Character ranges for text styles; paragraph ranges for lists (including the end sentinel).
     const validHighlight = value => typeof value==='string' && /^#[0-9a-f]{6}$/i.test(value);
-    const formatBase = (n,key) => key==='fontFamily' ? (Object.hasOwn(fonts,n.fontFamily)?n.fontFamily:'Arial') : key==='textColor' ? (validHighlight(n.type==='text'?n.color:n.textColor)?(n.type==='text'?n.color:n.textColor).toLowerCase():'#000000') : key==='highlight' ? (validHighlight(n.highlight)?n.highlight.toLowerCase():'') : key==='listStyle' ? (['bullet','number'].includes(n.listStyle)?n.listStyle:'none') : key==='indent' ? Math.max(0,Math.min(8,Math.floor(Number(n.indent)||0))) : key==='align' ? (['left','center','right'].includes(n.align)?n.align:n.type==='text'?'left':'center') : key==='bold' ? (n.bold ?? n.type!=='text') : !!n[key];
+    const formatBase = (n,key) => key==='fontFamily' ? (Object.hasOwn(fonts,n.fontFamily)?n.fontFamily:'Arial') : key==='textColor' ? (validHighlight(n.type==='text'?n.color:n.textColor)?(n.type==='text'?n.color:n.textColor).toLowerCase():'#000000') : key==='highlight' ? (validHighlight(n.highlight)?n.highlight.toLowerCase():'') : key==='listStyle' ? (['bullet','number','checkbox','checked'].includes(n.listStyle)?n.listStyle:'none') : key==='indent' ? Math.max(0,Math.min(8,Math.floor(Number(n.indent)||0))) : key==='align' ? (['left','center','right'].includes(n.align)?n.align:n.type==='text'?'left':'center') : key==='bold' ? (n.bold ?? n.type!=='text') : !!n[key];
     function expandedFormat(n,key) {
         const len=String(n.text??'').length+(['listStyle','indent','align'].includes(key)?1:0);
         const values=Array(len).fill(formatBase(n,key));
         for(const r of n.formatRuns?.[key]||[]) {
             if(!Number.isInteger(r.start)||!Number.isInteger(r.end)||r.start<0||r.end<=r.start)continue;
-            if(key==='fontFamily'?!Object.hasOwn(fonts,r.value):key==='textColor'?!validHighlight(r.value):key==='highlight'?(r.value!==''&&!validHighlight(r.value)):key==='listStyle'?!['none','bullet','number'].includes(r.value):key==='indent'?(!Number.isInteger(r.value)||r.value<0||r.value>8):key==='align'?!['left','center','right'].includes(r.value):typeof r.value!=='boolean')continue;
+            if(key==='fontFamily'?!Object.hasOwn(fonts,r.value):key==='textColor'?!validHighlight(r.value):key==='highlight'?(r.value!==''&&!validHighlight(r.value)):key==='listStyle'?!['none','bullet','number','checkbox','checked'].includes(r.value):key==='indent'?(!Number.isInteger(r.value)||r.value<0||r.value>8):key==='align'?!['left','center','right'].includes(r.value):typeof r.value!=='boolean')continue;
             values.fill(['highlight','textColor'].includes(key)?r.value.toLowerCase():r.value,Math.min(len,r.start),Math.min(len,r.end));
         }
         return values;
@@ -102,18 +102,20 @@
             if(style!==previousList)index=0;
             previousList=style;
             const paragraphList=style!=='none';
+            const checkbox=style==='checkbox'||style==='checked';
             const paragraphIndent=Math.min(fullWidth*.65,(indents[offset+paragraph.length]||0)*18);
-            const markerIndent=paragraphList?Math.min((fullWidth-paragraphIndent)*.6,Math.ceil(makeSeg(style==='number'?`${Math.max(1,count)}. `:'• ',size).width+size*.25)):0;
+            const markerIndent=paragraphList?Math.min((fullWidth-paragraphIndent)*.6,checkbox?Math.ceil(size*1.3):Math.ceil(makeSeg(style==='number'?`${Math.max(1,count)}. `:'• ',size).width+size*.25)):0;
             const indent=paragraphIndent+markerIndent;
             const max=Math.max(1,fullWidth-indent);
-            const markerText=paragraphList&&paragraph.trim()?(style==='number'?`${++index}.`:'•'):'';
+            const markerText=paragraphList&&/[^\s\u200b-\u200d\u2060\ufeff]/u.test(paragraph)?(checkbox?(style==='checked'?'☑':'☐'):style==='number'?`${++index}.`:'•'):'';
             // Resolve the marker color from this paragraph's first visible character.
             // Do this before wrapping advances offset, and share it with canvas export.
-            const firstVisible=paragraph.search(/\S/u);
+            const firstVisible=paragraph.search(/[^\s\u200b-\u200d\u2060\ufeff]/u);
             const markerColor=firstVisible<0?base.color:colors[offset+firstVisible]||base.color;
             const push=()=>{
                 while(line.length&&/^\s$/u.test(line[line.length-1].text))line.pop();
                 const segs=segments(line), marker=first&&markerText?{...makeSeg(markerText,size),color:markerColor}:null;
+                if(marker&&checkbox)Object.assign(marker,{checkbox:true,checked:style==='checked',boxSize:Math.max(1,Math.min(size*.82,markerIndent*.82)),hitWidth:markerIndent});
                 const all=[...segs,...(marker?[marker]:[])];if(!all.length)all.push(base);
                 const asc=Math.max(...all.map(v=>v.ascent)),desc=Math.max(...all.map(v=>v.descent));
                 const rowHeight=Math.max(asc+desc,Math.max(...all.map(v=>v.size))*(isText?1.25:1.125));
@@ -142,7 +144,7 @@
         return {mixed:true,font:fontFor(size),size,padding,rows,top,color:(isText?n.color:n.textColor)||'#000000',align,list,strike:!!n.strike};
     }
     function textLayout(n) {
-        if(formatBase(n,'highlight') || formatBase(n,'underline') || formatBase(n,'indent') || n.sizeRuns?.length || Object.values(n.formatRuns||{}).some(r=>r.length)) return mixedTextLayout(n);
+        if(['checkbox','checked'].includes(formatBase(n,'listStyle')) || formatBase(n,'highlight') || formatBase(n,'underline') || formatBase(n,'indent') || n.sizeRuns?.length || Object.values(n.formatRuns||{}).some(r=>r.length)) return mixedTextLayout(n);
         const isText = n.type === 'text';
         const size = Math.max(8, Math.min(144, Number(n.fontSize) || (isText ? 24 : 16)));
         const family = Object.hasOwn(fonts, n.fontFamily) ? fonts[n.fontFamily] : fonts.Arial;
@@ -228,7 +230,15 @@
                     if(seg.strike&&!marker&&seg.text)ctx.fillRect(left+x,baseline-seg.size*.29,seg.width,Math.max(1,seg.size/16));
                     if(seg.underline&&!marker&&seg.text)ctx.fillRect(left+x,baseline+Math.max(1,seg.size*.10),seg.width,Math.max(1,seg.size/16));
                 };
-                if(row.marker)paint(row.marker,row.markerX||0,true);
+                if(row.marker?.checkbox){
+                    const m=row.marker,z=m.boxSize,x=left+(row.markerX||0),top=y+(row.height-z)/2,stroke=Math.max(.8,z*.08);
+                    ctx.save();ctx.strokeStyle=m.color||layout.color;ctx.lineWidth=stroke;ctx.lineCap='round';ctx.lineJoin='round';
+                    ctx.strokeRect(x+stroke/2,top+stroke/2,z-stroke,z-stroke);
+                    if(m.checked){
+                        ctx.beginPath();ctx.moveTo(x+z*.22,top+z*.49);ctx.lineTo(x+z*.43,top+z*.70);ctx.lineTo(x+z*.79,top+z*.29);ctx.stroke();
+                    }
+                    ctx.restore();
+                }else if(row.marker)paint(row.marker,row.markerX||0,true);
                 let x=row.x;for(const seg of row.segments){paint(seg,x);x+=seg.width;}
                 y+=row.height;
             }

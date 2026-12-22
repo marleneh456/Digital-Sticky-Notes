@@ -50,3 +50,7 @@ objects. To select annotations, leave Annotate mode and use Select items.
 Deployment: include every file in the Digital-Sticky-Notes directory,
 particularly board-clipboard.js and rich-text-clipboard.js, alongside index.html.
 Existing board storage and device sync formats are unchanged.
+
+
+CHECKBOX LISTS
+Choose the checkbox list button in the floating editor under List Style; select words on particular lines first to apply the style to just those lines. Click or tap a square on the actual sticky note or text box to mark the task complete. Ctrl/Command+Enter toggles the task at the caret in the editor. New tasks are unchecked, blank list lines have no marker, and squares match the first visible character color. The checked state is saved as paragraph formatting and is retained in board copies, rich text copies, sync, and PNG/GIF exports.

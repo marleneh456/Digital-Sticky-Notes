@@ -648,3 +648,24 @@ html, body{
 @media(pointer:coarse),(max-width:600px){.rich-clipboard-actions button{min-height:44px}}
 
 #pasteRichAsBoxBtn {grid-column:1/-1}
+
+
+/* Only the checklist square receives pointer events; the rest of the note
+   retains the existing move, resize, rotation and multi-select behavior. */
+.mixedSizeLine > .boardTaskCheckbox {
+    position:absolute;display:block;pointer-events:auto;cursor:pointer;touch-action:manipulation;
+    border:0;padding:0;margin:0;background:transparent;overflow:visible;box-shadow:none;
+    min-width:0;min-height:0;appearance:none;-webkit-appearance:none;
+}
+.boardTaskCheckbox::before {
+    content:"";position:absolute;box-sizing:border-box;left:0;top:50%;transform:translateY(-50%);
+    width:var(--task-box-size);height:var(--task-box-size);border:1px solid currentColor;
+}
+.boardTaskCheckbox[aria-pressed="true"]::after {
+    content:"";position:absolute;box-sizing:border-box;
+    width:calc(var(--task-box-size) * .30);height:calc(var(--task-box-size) * .59);
+    left:calc(var(--task-box-size) * .35);top:50%;transform:translateY(-58%) rotate(42deg);
+    border:solid currentColor;border-width:0 1.5px 1.5px 0;
+}
+.boardTaskCheckbox:focus-visible {outline:2px solid currentColor;outline-offset:1px;border-radius:2px}
+#page.group-select-mode .boardTaskCheckbox,#boardContainer.annotating .boardTaskCheckbox {pointer-events:none}

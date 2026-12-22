@@ -35,7 +35,7 @@ function validateRichValue(key,v) {
         case "fontFamily":return typeof v==="string"&&Object.hasOwn(window.stickyFonts,v);
         case "textColor":return typeof v==="string"&&/^#[0-9a-f]{6}$/i.test(v);
         case "highlight":return v===""||(typeof v==="string"&&/^#[0-9a-f]{6}$/i.test(v));
-        case "listStyle":return ["none","bullet","number"].includes(v);
+        case "listStyle":return ["none","bullet","number","checkbox","checked"].includes(v);
         case "align":return ["left","center","right"].includes(v);
         case "indent":return Number.isInteger(v)&&v>=0&&v<=8;
         default:return typeof v==="boolean";

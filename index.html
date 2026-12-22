@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sticky Note Bulletin Board</title>
     <link rel="icon" href="icon/post-it.png" type="image/png">
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=checkbox-list-1">
     <link rel="stylesheet" href="drawing.css">
 
 </head>
@@ -203,6 +203,7 @@
             <div class="formatButtons" role="group" aria-labelledby="listLabel">
                 <button type="button" id="bulletList" aria-label="Bulleted list" title="Bulleted list" aria-pressed="false"><span aria-hidden="true">• ☰</span></button>
                 <button type="button" id="numberList" aria-label="Numbered list" title="Numbered list" aria-pressed="false"><span aria-hidden="true">1. ☰</span></button>
+                <button type="button" id="checkboxList" aria-label="Checkbox list" title="Checkbox list" aria-pressed="false"><span aria-hidden="true">☑ ☰</span></button>
             </div>
             <small id="listHint" hidden>Each new line becomes a list item. Tap the active list button again to turn it off.</small>
         </div>
@@ -335,10 +336,10 @@
   </div>
 </dialog>
 
-<script src="board-export.js"></script>
-<script src="script.js"></script>
+<script src="board-export.js?v=checkbox-list-1"></script>
+<script src="script.js?v=checkbox-list-1"></script>
 <script src="board-clipboard.js"></script>
-<script src="rich-text-clipboard.js"></script>
+<script src="rich-text-clipboard.js?v=checkbox-list-1"></script>
 <script src="drawing.js"></script>
 <script src="annotations.js"></script>
 <script src="device-sync.js"></script>
